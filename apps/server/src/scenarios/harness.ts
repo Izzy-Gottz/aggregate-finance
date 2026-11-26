@@ -54,6 +54,7 @@ const DESCRIPTIONS: Record<string, ConnectorDescription> = {
   quickbooks: { key: 'quickbooks', name: 'QuickBooks', group: 'accounting', provides: ['invoices', 'bills', 'reports'], freshness: 'scripted', auth: 'oauth' },
   xero: { key: 'xero', name: 'Xero', group: 'accounting', provides: ['invoices', 'bills', 'reports'], freshness: 'scripted', auth: 'oauth' },
   freshbooks: { key: 'freshbooks', name: 'FreshBooks', group: 'accounting', provides: ['invoices', 'bills', 'reports'], freshness: 'scripted', auth: 'oauth' },
+  zohobooks: { key: 'zohobooks', name: 'Zoho Books', group: 'accounting', provides: ['invoices', 'bills'], freshness: 'scripted', auth: 'oauth' },
   simplefin: { key: 'simplefin', name: 'SimpleFIN Bridge', group: 'banks', provides: ['balances', 'transactions'], freshness: 'scripted', auth: 'api_key' },
   square: { key: 'square', name: 'Square', group: 'payments', provides: ['balances', 'transactions', 'invoices'], freshness: 'scripted', auth: 'oauth' },
   shopify: { key: 'shopify', name: 'Shopify Payments', group: 'payments', provides: ['balances', 'transactions'], freshness: 'scripted', auth: 'oauth' },

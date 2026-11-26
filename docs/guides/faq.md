@@ -73,8 +73,8 @@ space for this. If you already keep a budget in an app with its own MCP, [start 
 categories are already in it.
 
 **Is there a tool that lets AI see my whole net worth across banks, brokerages and crypto?**
-Partly. Aggregate brings in banks and brokerage holdings through Plaid. Crypto is limited: Coinbase connects only on a
-self-hosted server today, and other exchanges and wallets don't connect. See [known limits](limits.md).
+Partly. Aggregate brings in banks and brokerage holdings through Plaid. Crypto is in beta: Coinbase, Gemini, Kraken and
+Binance.US connect directly with read-only keys. Other exchanges and wallet addresses don't connect yet. See [known limits](limits.md).
 
 ## Your company
 
@@ -162,8 +162,8 @@ Gusto has its [own MCP server](https://docs.gusto.com/app-integrations/docs/mcp)
 any provider.
 
 **How do I connect Coinbase to Claude or ChatGPT?**
-Through Aggregate, Coinbase works read-only on a self-hosted server today. The hosted app doesn't offer it yet.
-[Known limits](limits.md) has the details.
+Connect Coinbase in Aggregate with a View-only API key (Beta), then connect your AI to Aggregate. See the
+[Coinbase guide](coinbase.md).
 
 ## About Aggregate
 

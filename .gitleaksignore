@@ -1,0 +1,7 @@
+# False positives only, one exact fingerprint each, with why. Never a path or a rule wholesale.
+#
+# docs/roundtable/roles-security.md:116 is prose listing the kinds of credentials a role may hold; it contains no token
+# (no 16+ character secret). Checked by Lead 2026-11-10; nothing to rotate. First the history scan (CI, the commit that
+# added it), then the working-tree scan.
+39e8a7cc4b0bc8546e73f958d4af846c044d5364:docs/roundtable/roles-security.md:generic-api-key:116
+docs/roundtable/roles-security.md:generic-api-key:116

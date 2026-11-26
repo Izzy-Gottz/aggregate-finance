@@ -18,6 +18,8 @@ import { exportCommand } from './export.ts'
 import { wipeCommand } from './wipe.ts'
 import { challengeCheckFlagCommand, challengeQaCommand, challengeResetCommand } from './challenge-qa.ts'
 import { anonymizeDeletedCommand } from './anonymize-deleted.ts'
+import { usageOrphansCommand } from './usage-orphans.ts'
+import { amazonAuditCommand } from './amazon-audit.ts'
 import { rebuildCommand } from './rebuild.ts'
 
 export { doctorCommand, runChecks, type Check } from './doctor.ts'
@@ -64,6 +66,10 @@ export const HELP = `agfn: Aggregate, the open-source finance MCP
                                Re-post every entry from its records after a posting-rule change; checks totals.
   agfn anonymize-deleted [--apply]
                                Tombstone a lingering email on an orphaned deleted-account row (dry run by default).
+  agfn usage-orphans [--apply]
+                               Delete usage rows left for deleted workspaces (dry run by default).
+  agfn amazon-audit [--days N] [--json]
+                               Review the Amazon access log (last 14 days by default; every non-2xx call listed).
   agfn demo --email EMAIL      Fill a demo workspace (3 made-up companies + Personal) for someone who signed in.
   agfn setup [--url URL] [--client cursor,vscode,…] [--yes] [--force]
                                Add Aggregate to the AI apps on this machine (Claude Code, Codex CLI, Cursor,
@@ -125,6 +131,10 @@ export async function run(argv: string[], io: Io): Promise<number | null> {
         return await withBypass('cli:ledger-rebuild', () => rebuildCommand(rest, io))
       case 'anonymize-deleted':
         return await withBypass('cli:anonymize-deleted', () => anonymizeDeletedCommand(rest, io))
+      case 'amazon-audit':
+        return await withBypass('cli:amazon-audit', () => amazonAuditCommand(rest, io))
+      case 'usage-orphans':
+        return await withBypass('cli:usage-orphans', () => usageOrphansCommand(rest, io))
       case 'mcp': {
         const printOnly = rest.includes('--print-config')
         const code = await mcpCommand(rest, io)

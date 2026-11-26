@@ -194,7 +194,9 @@ export class UsageMeter {
     rows.push({ workspace_id: INSTANCE, json: JSON.stringify(await this.instance(day)) })
     for (const r of rows) {
       await this.db.deleteFrom('usage_daily').where('workspace_id', '=', r.workspace_id).where('day', '=', day).execute()
-      await this.db.insertInto('usage_daily').values({ ...r, day, created_at: now }).execute()
+      // Only while the workspace still exists: the snapshots above take a while, and a workspace deleted meanwhile has
+      // already had its usage rows removed (deleteWorkspace), so a plain insert here would leave an orphan behind.
+      await sql`insert into usage_daily (workspace_id, day, json, created_at) select ${r.workspace_id}, ${day}, ${r.json}, ${now} where ${r.workspace_id} = ${INSTANCE} or exists (select 1 from workspaces where id = ${r.workspace_id})`.execute(this.db)
     }
     const cut = (days: number) => dayOf(new Date(this.now().getTime() - days * 86_400_000))
     await this.db.deleteFrom('usage_samples').where('day', '<', cut(KEEP_SAMPLE_DAYS)).execute()
@@ -207,4 +209,21 @@ export class UsageMeter {
     const rows = (await this.db.selectFrom('usage_daily').select('json').where('workspace_id', '=', workspaceId).where('day', '>=', from).orderBy('day').execute()) as Array<{ json: string }>
     return rows.map((r) => JSON.parse(r.json) as UsageSnapshot)
   }
+}
+
+/**
+ * Usage rows whose workspace no longer exists (`agfn usage-orphans`): left by a rollup or a late sample that raced a
+ * workspace deletion before the rollup checked for that. Counts only; `apply` deletes them. The instance rows ('_') are
+ * never touched. Idempotent.
+ */
+export async function usageOrphans(db: Kysely<any>, opts: { apply?: boolean } = {}): Promise<{ daily: number; samples: number; workspaces: number }> {
+  const gone = (t: 'usage_daily' | 'usage_samples') => sql`${sql.table(t)}.workspace_id <> ${INSTANCE} and not exists (select 1 from workspaces w where w.id = ${sql.table(t)}.workspace_id)`
+  const count = async (t: 'usage_daily' | 'usage_samples') => Number((await sql<{ n: number | string }>`select count(*) as n from ${sql.table(t)} where ${gone(t)}`.execute(db)).rows[0]?.n ?? 0)
+  const ids = await sql<{ id: string }>`select distinct workspace_id as id from usage_daily where ${gone('usage_daily')} union select distinct workspace_id as id from usage_samples where ${gone('usage_samples')}`.execute(db)
+  const out = { daily: await count('usage_daily'), samples: await count('usage_samples'), workspaces: ids.rows.length }
+  if (opts.apply) {
+    await sql`delete from usage_daily where ${gone('usage_daily')}`.execute(db)
+    await sql`delete from usage_samples where ${gone('usage_samples')}`.execute(db)
+  }
+  return out
 }

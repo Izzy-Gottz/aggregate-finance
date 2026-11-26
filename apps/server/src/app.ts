@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono'
+import { verifiedClientFor, redirectOf } from './verified-clients.ts'
 import { errorForLog } from './log-safe.ts'
 import { CompanyDeleteError, deleteEmptyCompany, isWorkspaceOwner } from './delete-company.ts'
 import { liveCode, REF_COOKIE, refFromCookie } from './creator-links.ts'
@@ -42,7 +43,7 @@ import { deleteAccount, SoleOwnerError } from './delete-account.ts'
 import { deleteIfMemberless, queueIfMemberless, workspacesOf } from './orphans.ts'
 import { confirmRecheckCode, confirmRecheckLink, RECHECK_LINK_MINUTES, safeReturnTo, sendRecheckLink } from './recheck.ts'
 import { revokeUnboundOauthGrants } from './retention.ts'
-import { findLegalFonts, loadGuides, loadLegalPages, loadPublicDocs, renderDoc, renderDocsHome, renderLegal, withBaseUrl } from './legal.ts'
+import { findLegalFonts, loadGuides, loadHiddenDocs, loadLegalPages, loadPublicDocs, renderDoc, renderDocsHome, renderLegal, withBaseUrl } from './legal.ts'
 import { apiDocsMarkdown, type OpenApiDoc } from './api-docs.ts'
 import { readFileSync } from 'node:fs'
 import { demoDocuments, isReviewerEmail, redeemReviewerLink, reviewerAccess, reviewerBlocked } from './reviewer.ts'
@@ -157,7 +158,7 @@ export function createApp(s: Services): Hono<Env> {
       docsHost({
         host: config.docsHost,
         baseUrl: config.baseUrl,
-        isDoc: (p) => p === SETUP_DOCS_PATH || listedDocs().includes(p),
+        isDoc: (p) => p === SETUP_DOCS_PATH || hiddenDocPaths().includes(p) || listedDocs().includes(p),
         sitemap: () => sitemapXml(`https://${config.docsHost}`, listedDocs().map((p) => p.replace(/^\/docs\/?/, '/')), (p) => docsUpdated(`/docs${p === '/' ? '' : p}`)),
         text: (p) => {
           const origin = `https://${config.docsHost}`
@@ -1081,6 +1082,7 @@ export function createApp(s: Services): Hono<Env> {
       .filter((d) => !unlistedFor(email, ws).includes(d.key))
       .map((d) => (config.beta?.includes(d.key) ? { ...d, beta: true } : d))
       .map((d) => (allowedInDemo(d.key) ? { ...d, demoAllowed: true } : d))
+      .map((d) => (config.referrals?.[d.key] ? { ...d, referralUrl: config.referrals[d.key] } : d))
   const guides = () => (config.hosted ? [] : unconfiguredConnectors({ BASE_URL: config.baseUrl }, s.registry.list().map((d) => d.key)))
   app.get('/api/connectors', (c) => c.json([...offered(c.get('person').email, c.get('person').workspaceId).filter((d) => d.key !== 'demo'), ...guides()]))
   // "Don't see your app? Request it +" (connection-requests.ts): names only, one row per workspace and app. Never in a
@@ -1259,6 +1261,36 @@ export function createApp(s: Services): Hono<Env> {
   }
 
   /**
+   * Amazon's beta limit (config.amazonMaxSellers): an app not yet listed in Amazon's Appstore may have 25 seller
+   * authorizations, and the 26th fails on Amazon's side with Amazon's words. So this counts distinct sellers across every
+   * workspace (one named bypass read), disconnected ones too (a disconnect here can't end the authorization there), and
+   * says so plainly first. Checked before the person goes to Amazon (a workspace that already has Amazon may reconnect)
+   * and again on the way back, when the seller id is known: a seller already counted may always come back.
+   */
+  async function assertAmazonRoom(ws: string, sellerId?: string): Promise<void> {
+    const max = config.amazonMaxSellers
+    if (!max) return
+    const rows = await withBypass('amazon:seller_cap', () => db.selectFrom('connections').select('config_json').where('connector_key', '=', 'amazon').execute())
+    const sellers = new Set<string>()
+    for (const r of rows) {
+      try {
+        const id = (JSON.parse(r.config_json) as { sellerId?: unknown }).sellerId
+        if (typeof id === 'string' && id) sellers.add(id)
+      } catch {
+        // An unreadable row counts as nobody.
+      }
+    }
+    if (sellers.size >= max - 3) console.warn('[agfn] amazon sellers near the limit', { n: sellers.size, max })
+    if (sellers.size < max) return
+    if (sellerId && sellers.has(sellerId)) return
+    if (!sellerId) {
+      const mine = await db.selectFrom('connections').select('id').where('workspace_id', '=', ws).where('connector_key', '=', 'amazon').executeTakeFirst()
+      if (mine) return
+    }
+    fail(409, `The Amazon beta is full: until Aggregate is listed in Amazon’s Appstore, Amazon lets it connect ${max} sellers, and they’re all taken. Email support@aggregate.finance and we’ll tell you when there’s room.`, { error: 'amazon_limit', limit: max })
+  }
+
+  /**
    * One Plaid finish at a time per workspace, from the cap and duplicate checks until the connection row exists: the
    * public-token exchange (a new, billed Item) happens in between, so concurrent finishes (two tabs, two admins) would
    * each pass the checks and all exchange. A settings row is the lock, so it holds across server instances; a holder
@@ -1292,6 +1324,7 @@ export function createApp(s: Services): Hono<Env> {
     if (key === 'xero') await assertXeroRoom(ws)
     if (key === 'finch') await assertFinchRoom(ws)
     if (key === 'freshbooks') await assertFreshbooksRoom(ws)
+    if (key === 'amazon') await assertAmazonRoom(ws)
     const connector = s.registry.create(key, { raw: { put: async () => '' } })
     const d = connector.describe()
     const startBody = await c.req
@@ -1425,6 +1458,8 @@ export function createApp(s: Services): Hono<Env> {
         releaseCap = await lockCapFinish('finch')
         await assertFinchRoom(ws)
       }
+      // Amazon names the seller on the way back: a new one past the beta limit stops here, before the code exchange.
+      if (key === 'amazon') await assertAmazonRoom(ws, typeof input.selling_partner_id === 'string' ? input.selling_partner_id : undefined)
       if (key === 'plaid') {
         await assertPlaidRoom(ws)
         const dup = await plaidDuplicateMessage(db, ws, input)
@@ -1923,18 +1958,36 @@ export function createApp(s: Services): Hono<Env> {
   })
 
   // ---------- Connect your AI: the control-sentence consent step ----------
+  // Better Auth doesn't export its oauth_query signature check, but runs it on any request carrying oauth_query; with
+  // no step named, continue then stops there. false = expired or altered.
+  const oauthQueryValid = async (cookie: string, oauthQuery: string): Promise<boolean> => {
+    const checked = await s.auth.handler(new Request(`${config.baseUrl.replace(/\/+$/, '')}/api/auth/oauth2/continue`, { method: 'POST', headers: { 'content-type': 'application/json', origin: config.baseUrl, cookie }, body: JSON.stringify({ oauth_query: oauthQuery }) }))
+    return ((await checked.json().catch(() => ({}))) as { error?: string }).error !== 'invalid_signature'
+  }
+  /** A verified partner (verified-clients.ts) only for a signed, unexpired query that returns to its own address. */
+  const verifiedFor = async (cookie: string, oauthQuery: string | undefined) => {
+    const partner = verifiedClientFor(redirectOf(oauthQuery))
+    if (!partner || !oauthQuery) return null
+    const q = new URLSearchParams(oauthQuery)
+    if (!q.get('sig') || !(Number(q.get('exp')) * 1000 > Date.now())) return null
+    return (await oauthQueryValid(cookie, oauthQuery)) ? partner : null
+  }
+  app.post('/api/ai/verified-client', async (c) => {
+    const body = await c.req.json<{ oauthQuery?: string }>().catch(() => ({}) as { oauthQuery?: string })
+    return c.json({ verified: await verifiedFor(c.req.header('cookie') ?? '', body.oauthQuery) })
+  })
+
   app.post('/api/ai/consent', async (c) => {
     const ws = requireWs(c)
     if (!s.mcp) fail(503, 'The AI connection is not installed on this server yet.')
     const p = c.get('person')
     const body = await c.req.json<{ clientId: string; clientName?: string; shape: unknown; disclosureVersion?: string; oauthQuery?: string }>()
     if (!body.clientId) fail(400, 'This AI connection request is incomplete. Start again from your AI app.')
-    // An expired or altered link creates nothing, so no unused AI shows up on the person's list. Better Auth doesn't
-    // export its check, but runs it on any request carrying oauth_query; with no step named, continue then stops there.
-    if (body.oauthQuery) {
-      const checked = await s.auth.handler(new Request(`${config.baseUrl.replace(/\/+$/, '')}/api/auth/oauth2/continue`, { method: 'POST', headers: { 'content-type': 'application/json', origin: config.baseUrl, cookie: c.req.header('cookie') ?? '' }, body: JSON.stringify({ oauth_query: body.oauthQuery }) }))
-      if (((await checked.json().catch(() => ({}))) as { error?: string }).error === 'invalid_signature') return c.json({ message: 'This link expired. Start again from your AI app.', error: 'invalid_signature' }, 400)
-    }
+    // An expired or altered link creates nothing, so no unused AI shows up on the person's list.
+    if (body.oauthQuery && !(await oauthQueryValid(c.req.header('cookie') ?? '', body.oauthQuery))) return c.json({ message: 'This link expired. Start again from your AI app.', error: 'invalid_signature' }, 400)
+    // A verified partner is saved under our name for it, whatever its registration calls itself.
+    const partner = await verifiedFor(c.req.header('cookie') ?? '', body.oauthQuery)
+    if (partner) body.clientName = partner.name
     const consent = consentShown(body.disclosureVersion, aiDisclosure(body.clientName ?? body.clientId))
     const shape = body.shape as GrantShape | undefined
     if (!shape || typeof shape !== 'object' || !Array.isArray(shape.dataTypes) || !(shape.entityIds === 'all' || Array.isArray(shape.entityIds))) fail(422, 'Choose what this AI can see before continuing.')
@@ -2091,6 +2144,9 @@ export function createApp(s: Services): Hono<Env> {
   const institutions = loadInstitutions()
   if (institutions) app.get(INSTITUTIONS_PATH, (c) => c.json({ names: institutions.names, flags: institutions.flags, groups: INSTITUTION_GROUPS }, 200, { 'cache-control': 'public, max-age=86400' }))
   for (const slug of Object.keys(docs) as Array<keyof typeof docs>) app.get(`/docs/${slug}`, (c) => c.html(withBaseUrl(docs[slug].html, config.baseUrl, `/docs/${slug}`), 200, { 'cache-control': 'public, max-age=300' }))
+  // Unlisted docs (legal.ts HIDDEN_DOCS): served for a direct link only, noindex, and in no list below.
+  const hiddenDocs = loadHiddenDocs(undefined, findLegalFonts(config.webDist))
+  for (const slug of Object.keys(hiddenDocs) as Array<keyof typeof hiddenDocs>) app.get(`/docs/${slug}`, (c) => c.html(withBaseUrl(hiddenDocs[slug].html, config.baseUrl, `/docs/${slug}`), 200, { 'cache-control': 'public, max-age=300', 'x-robots-tag': 'noindex, nofollow' }))
   // REST reference (api-docs.ts), built once from this server's own /v1/openapi.json so it matches the tools it serves
   // (without the MCP module, from the default tool set).
   let apiPage: Promise<string | null> | undefined
@@ -2110,9 +2166,11 @@ export function createApp(s: Services): Hono<Env> {
   })
   // Guides (docs/guides, legal.ts loadGuides): a fixed map built at boot; an unknown slug is a 404.
   const guideDocs = loadGuides(undefined, findLegalFonts(config.webDist))
+  // Unlisted guides are served for a direct link (noindex) but left out of search, the sitemaps and llms.txt.
+  const listedGuides = [...guideDocs].filter(([, p]) => !p.unlisted)
   const guidePage = (slug: string, path: string) => (c: Context) => {
     const page = guideDocs.get(slug)
-    return page ? c.html(withBaseUrl(page.html, config.baseUrl, path), 200, { 'cache-control': 'public, max-age=300' }) : c.notFound()
+    return page ? c.html(withBaseUrl(page.html, config.baseUrl, path), 200, { 'cache-control': 'public, max-age=300', ...(page.unlisted ? { 'x-robots-tag': 'noindex, nofollow' } : {}) }) : c.notFound()
   }
   app.get('/docs/guides', guidePage('', '/docs/guides'))
   app.get('/docs/guides/:slug{[a-z0-9-]+}', (c) => guidePage(c.req.param('slug'), `/docs/guides/${c.req.param('slug')}`)(c))
@@ -2121,7 +2179,7 @@ export function createApp(s: Services): Hono<Env> {
       docsSearchIndex([
         { path: '/docs', title: docsHomePage.title, html: docsHomePage.html },
         ...Object.entries(docs).map(([d, p]) => ({ path: `/docs/${d}`, title: p.title, html: p.html })),
-        ...[...guideDocs].map(([g, p]) => ({ path: g ? `/docs/guides/${g}` : '/docs/guides', title: p.title, html: p.html })),
+        ...listedGuides.map(([g, p]) => ({ path: g ? `/docs/guides/${g}` : '/docs/guides', title: p.title, html: p.html })),
         { path: '/docs/api', title: 'Aggregate REST API', html: '' },
       ]),
       200,
@@ -2129,9 +2187,10 @@ export function createApp(s: Services): Hono<Env> {
     ),
   )
   const crawlPages = (): CrawlPage[] =>
-    [...Object.entries(docs).map(([d, page]) => [`/docs/${d}`, page] as const), ...[...guideDocs].map(([g, page]) => [g ? `/docs/guides/${g}` : '/docs/guides', page] as const)].map(([path, page]) => ({ path, title: page.title, description: page.description ?? '', md: page.md ?? '' }))
+    [...Object.entries(docs).map(([d, page]) => [`/docs/${d}`, page] as const), ...listedGuides.map(([g, page]) => [g ? `/docs/guides/${g}` : '/docs/guides', page] as const)].map(([path, page]) => ({ path, title: page.title, description: page.description ?? '', md: page.md ?? '' }))
   const docsUpdated = (path: string) => (path.startsWith('/docs/guides/') ? guideDocs.get(path.slice('/docs/guides/'.length))?.updated : undefined)
-  const listedDocs = () => ['/docs', ...Object.keys(docs).map((d) => `/docs/${d}`), '/docs/api', ...[...guideDocs.keys()].map((g) => (g ? `/docs/guides/${g}` : '/docs/guides'))]
+  const hiddenDocPaths = () => [...Object.keys(hiddenDocs).map((d) => `/docs/${d}`), ...[...guideDocs].filter(([, p]) => p.unlisted).map(([g]) => `/docs/guides/${g}`)]
+  const listedDocs = () => ['/docs', ...Object.keys(docs).map((d) => `/docs/${d}`), '/docs/api', ...listedGuides.map(([g]) => (g ? `/docs/guides/${g}` : '/docs/guides'))]
   // After a disconnect made inside QuickBooks or Xero, they send the person here (the app's Disconnect URL in their portals):
   // a plain page saying what happened and how to reconnect. Static and public, like the legal pages.
   const PROVIDER_PAGES = { quickbooks: 'QuickBooks', xero: 'Xero' } as const

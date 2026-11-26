@@ -536,6 +536,29 @@ export interface ReportSnapshot extends EventBase {
    * `withPayroll` replaces `text` when the company's payroll already comes from another connection in that period.
    */
   notCovered?: { text: string; withPayroll?: string }
+  /**
+   * kind 'balance_sheet': the provider's own balance of an account, set beside the same figure added up from the
+   * documents read from it in the same sync, both in the company's base currency. Core flags a difference of more than
+   * one minor unit by name with both figures; neither side is ever adjusted.
+   */
+  balanceChecks?: BalanceCheck[]
+}
+
+export interface BalanceCheck {
+  /** What the account is, in words: "accounts receivable". */
+  label: string
+  /** The provider's balance (its chart of accounts), as it states it. */
+  provider: Money
+  /** When the provider's balance was read. */
+  asOf: IsoTimestamp
+  /** Ours: what the open documents read in the same sync add up to. Absent when they couldn't be added up (see notChecked). */
+  read?: Money
+  /** When the read of those documents began. */
+  readFrom: IsoTimestamp
+  /** What `read` adds up, in words: "open invoices, less open credit notes and unused customer payments". */
+  readAs: string
+  /** Why `read` is absent. */
+  notChecked?: string
 }
 
 /**

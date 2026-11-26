@@ -62,6 +62,8 @@
     "./challenge/reset": "./src/challenge/reset.ts",
     "./creator-links": "./src/creator-links.ts",
     "./delete-account": "./src/delete-account.ts",
+    "./usage": "./src/usage.ts",
+    "./amazon-audit": "./src/amazon-audit.ts",
     "./free-grants": "./src/free-grants.ts",
     "./glass-ledger": "./src/glass-ledger.ts",
     "./prelaunch-wipe": "./src/prelaunch-wipe.ts",

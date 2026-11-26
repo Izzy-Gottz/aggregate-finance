@@ -1,0 +1,30 @@
+{
+  "properties": {
+    "connectionParameters": {
+      "token": {
+        "type": "oAuthSetting",
+        "oAuthSettings": {
+          "identityProvider": "oauth2",
+          "clientId": "SET_AT_SUBMISSION",
+          "scopes": ["openid profile email offline_access finance:read"],
+          "redirectMode": "GlobalPerConnector",
+          "customParameters": {
+            "AuthorizationUrl": { "value": "https://app.aggregate.finance/api/auth/oauth2/authorize" },
+            "TokenUrl": { "value": "https://app.aggregate.finance/api/auth/oauth2/token" },
+            "RefreshUrl": { "value": "https://app.aggregate.finance/api/auth/oauth2/token" }
+          }
+        },
+        "uiDefinition": {
+          "displayName": "Sign in with Aggregate",
+          "description": "Sign in to Aggregate and choose which companies and data this connection can see.",
+          "tooltip": "Sign in to Aggregate.",
+          "constraints": { "required": "true" }
+        }
+      }
+    },
+    "iconBrandColor": "#141312",
+    "capabilities": [],
+    "publisher": "Aggregate Finance LLC",
+    "stackOwner": "Aggregate Finance LLC"
+  }
+}

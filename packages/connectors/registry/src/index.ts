@@ -20,7 +20,7 @@ import { createLemonSqueezyConnector } from '@agfn/connector-lemonsqueezy'
 import { createChargebeeConnector } from '@agfn/connector-chargebee'
 import { createWooCommerceConnector } from '@agfn/connector-woocommerce'
 import { createBigCommerceConnector } from '@agfn/connector-bigcommerce'
-import { createAmazonConnector } from '@agfn/connector-amazon'
+import { createAmazonConnector, type AmazonAuditSink } from '@agfn/connector-amazon'
 import { createEtsyConnector } from '@agfn/connector-etsy'
 import { createZeffyConnector } from '@agfn/connector-zeffy'
 import { createHarvestConnector } from '@agfn/connector-harvest'
@@ -43,9 +43,13 @@ import { createDemoConnector } from '@agfn/connector-demo'
 import { createQuickBooksConnector } from '@agfn/connector-quickbooks'
 import { createXeroConnector } from '@agfn/connector-xero'
 import { createFreshBooksConnector } from '@agfn/connector-freshbooks'
+import { createZohoBooksConnector } from '@agfn/connector-zohobooks'
 import { createCartaConnector } from '@agfn/connector-carta'
 import { createWefunderConnector } from '@agfn/connector-wefunder'
 import { createCoinbaseConnector } from '@agfn/connector-coinbase'
+import { apiBaseFor as geminiApiBaseFor, createGeminiConnector } from '@agfn/connector-gemini'
+import { createBinanceUsConnector } from '@agfn/connector-binanceus'
+import { createKrakenConnector } from '@agfn/connector-kraken'
 import { createExpensifyConnector } from '@agfn/connector-expensify'
 import { createFinchConnector } from '@agfn/connector-finch'
 import { createJustworksConnector } from '@agfn/connector-justworks'
@@ -141,7 +145,7 @@ const deelEnvironment = (env: Env): ConnectField =>
 
 export { FINCH_PRODUCTS } from '@agfn/connector-finch'
 
-/** QuickBooks, Xero, FreshBooks, Finch, Justworks and Carta: each appears only when its OAuth app keys are set. */
+/** QuickBooks, Xero, FreshBooks, Zoho Books, Finch, Justworks and Carta: each appears only when its OAuth app keys are set. */
 function oauthConnectors(env: Env): Array<[string, ConnectorFactory | undefined]> {
   const qb = env.QUICKBOOKS_CLIENT_ID && env.QUICKBOOKS_CLIENT_SECRET ? { clientId: env.QUICKBOOKS_CLIENT_ID, clientSecret: env.QUICKBOOKS_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'quickbooks') } : undefined
   // Intuit's development keys only work against sandbox companies, so production must be asked for by name.
@@ -150,6 +154,7 @@ function oauthConnectors(env: Env): Array<[string, ConnectorFactory | undefined]
     ? { clientId: env.XERO_CLIENT_ID, clientSecret: env.XERO_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'xero'), ...(env.XERO_SCOPES ? { scopes: env.XERO_SCOPES.split(/[\s,]+/).filter(Boolean) } : {}) }
     : undefined
   const freshbooks = env.FRESHBOOKS_CLIENT_ID && env.FRESHBOOKS_CLIENT_SECRET ? { clientId: env.FRESHBOOKS_CLIENT_ID, clientSecret: env.FRESHBOOKS_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'freshbooks') } : undefined
+  const zoho = env.ZOHO_CLIENT_ID && env.ZOHO_CLIENT_SECRET ? { clientId: env.ZOHO_CLIENT_ID, clientSecret: env.ZOHO_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'zohobooks') } : undefined
   const finch = env.FINCH_CLIENT_ID && env.FINCH_CLIENT_SECRET ? { clientId: env.FINCH_CLIENT_ID, clientSecret: env.FINCH_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'finch') } : undefined
   const carta = env.CARTA_CLIENT_ID && env.CARTA_CLIENT_SECRET ? { clientId: env.CARTA_CLIENT_ID, clientSecret: env.CARTA_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'carta') } : undefined
   const wefunder = env.WEFUNDER_CLIENT_ID && env.WEFUNDER_CLIENT_SECRET ? { clientId: env.WEFUNDER_CLIENT_ID, clientSecret: env.WEFUNDER_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'wefunder') } : undefined
@@ -170,6 +175,11 @@ function oauthConnectors(env: Env): Array<[string, ConnectorFactory | undefined]
     })],
     ['freshbooks', freshbooks && ((deps) => {
       const c = createFreshBooksConnector({ deps, oauth: freshbooks })
+      return withBegin(c, (state) => ({ kind: 'oauth', url: c.authorizationUrl(state) }))
+    })],
+    // Zoho Books (read-only; every data centre, Multi DC on the app).
+    ['zohobooks', zoho && ((deps) => {
+      const c = createZohoBooksConnector({ deps, oauth: zoho })
       return withBegin(c, (state) => ({ kind: 'oauth', url: c.authorizationUrl(state) }))
     })],
     // Finch Connect sessions (the connector's begin); FINCH_SANDBOX=1 opens Finch's own test payroll systems.
@@ -194,6 +204,8 @@ function oauthConnectors(env: Env): Array<[string, ConnectorFactory | undefined]
 /** Platform services some connectors need (the file importer reads uploads through FileSource). */
 export interface RegistryServices {
   fileSource?: FileSource
+  /** The server's Amazon access log (apps/server/src/amazon-audit.ts). */
+  amazonAudit?: AmazonAuditSink
 }
 
 const pem = (v: string | undefined) => (v ? v.replace(/\\n/g, '\n') : undefined)
@@ -314,7 +326,9 @@ export function installedConnectorList(env: Env, services: RegistryServices = {}
     add('polar', (deps) => createPolarConnector({ ...(polarApp ? { oauth: polarApp } : {}), ...(env.AGFN_HOSTED === '1' ? { hosted: true } : {}) }, deps))
   }
   // Chargebee: a read-only key (subscriptions only, for MRR). Hosted holds it back until it's run on a real site (config.ts).
-  add('chargebee', (deps) => createChargebeeConnector({}, deps))
+  // Hosted takes a key only once probe.ts proves it read-only (connect and every sync); hidden on hosted until the six-key
+  // matrix confirms the probe (probe-matrix.live.test.ts).
+  add('chargebee', (deps) => createChargebeeConnector(env.AGFN_HOSTED === '1' ? { requireReadOnlyProof: true } : {}, deps))
   // WooCommerce: a Read key on the store's own address, for sales reported by the store (never posted). Hosted refuses a
   // key it can't show is Read only, and holds it back until it's run on a real store (config.ts).
   add('woocommerce', (deps) => createWooCommerceConnector(env.AGFN_HOSTED === '1' ? { hosted: true } : {}, deps))
@@ -333,7 +347,7 @@ export function installedConnectorList(env: Env, services: RegistryServices = {}
   const amazonApp = env.AMAZON_SPAPI_APP_ID && env.AMAZON_SPAPI_CLIENT_ID && env.AMAZON_SPAPI_CLIENT_SECRET
     ? { appId: env.AMAZON_SPAPI_APP_ID, clientId: env.AMAZON_SPAPI_CLIENT_ID, clientSecret: env.AMAZON_SPAPI_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'amazon') }
     : undefined
-  if (amazonApp) add('amazon', (deps) => createAmazonConnector({ app: amazonApp, draft: env.AMAZON_SPAPI_DRAFT !== '0' }, deps))
+  if (amazonApp) add('amazon', (deps) => createAmazonConnector({ app: amazonApp, draft: env.AMAZON_SPAPI_DRAFT !== '0', ...(services.amazonAudit ? { audit: services.amazonAudit } : {}) }, deps))
   // Etsy: "Sign in with Etsy" (PKCE) on Aggregate's app, transactions_r and shops_r only, for the shop's payment account
   // ledger. Both are needed: the keystring is the OAuth client id, and every call sends keystring:shared_secret. There's
   // no key to paste, so no app means no connector. Hosted holds it back (config.ts).
@@ -430,11 +444,26 @@ export function installedConnectorList(env: Env, services: RegistryServices = {}
     )
   }
   // Coinbase: one-click sign-in once Aggregate's OAuth client exists (Coinbase issues them to approved partners).
-  // Self-hosters can paste a View-only API key instead; hosted takes sign-in only, so it stays hidden there until then.
+  // Without it, a View-only API key, hosted too (Yisrael, 2026-11-13): checked at connect and before every sync.
   const coinbaseOAuth = env.COINBASE_CLIENT_ID && env.COINBASE_CLIENT_SECRET ? { clientId: env.COINBASE_CLIENT_ID, clientSecret: env.COINBASE_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'coinbase') } : undefined
-  if (coinbaseOAuth || env.AGFN_HOSTED !== '1') {
-    add('coinbase', (deps) => createCoinbaseConnector({ deps, ...(coinbaseOAuth ? { oauth: coinbaseOAuth } : {}), ...(env.AGFN_HOSTED === '1' ? { hosted: true } : {}) }))
-  }
+  // Gemini: an account-level API key with the Auditor role only, proven at connect and before every sync (connector.ts).
+  // Sign-in first once Aggregate's Gemini OAuth app exists (account:read, balances:read, history:read only); a key otherwise.
+  // GEMINI_OAUTH_BASE points staging at the sandbox (exchange.sandbox.gemini.com, REST on api.sandbox.gemini.com).
+  const geminiOAuth = env.GEMINI_CLIENT_ID && env.GEMINI_CLIENT_SECRET ? { clientId: env.GEMINI_CLIENT_ID, clientSecret: env.GEMINI_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'gemini') } : undefined
+  const geminiApiBase = env.GEMINI_API_BASE ?? (env.GEMINI_OAUTH_BASE ? geminiApiBaseFor(env.GEMINI_OAUTH_BASE) : undefined)
+  add('gemini', (deps) =>
+    createGeminiConnector(
+      { ...(geminiOAuth ? { oauth: geminiOAuth } : {}), ...(env.GEMINI_OAUTH_BASE ? { oauthBase: env.GEMINI_OAUTH_BASE } : {}), ...(geminiApiBase ? { apiBase: geminiApiBase } : {}) },
+      deps,
+    ),
+  )
+  // Binance.US: a key proven unable to trade or withdraw at connect and on each sync run's first page. UNPROVEN against a
+  // real key (package README); the same checks run self-hosted.
+  add('binanceus', (deps) => createBinanceUsConnector({}, deps))
+  add('coinbase', (deps) => createCoinbaseConnector({ deps, ...(coinbaseOAuth ? { oauth: coinbaseOAuth } : {}), ...(env.AGFN_HOSTED === '1' ? { hosted: true } : {}) }))
+  // Kraken: a pasted key, taken only when proven read-only (four non-executing probes) at connect and on every sync;
+  // hosted and self-host alike. Hidden on hosted until AGFN_OFFER_KRAKEN=1 (config.ts).
+  add('kraken', (deps) => createKrakenConnector({ deps }))
   // Patreon: sign-in with Aggregate's Patreon client (identity, campaigns, campaigns.members; no names or emails). Without
   // one, self-hosters paste a Creator's Access Token, and hosted waits for the client.
   const patreonOAuth = env.PATREON_CLIENT_ID && env.PATREON_CLIENT_SECRET ? { clientId: env.PATREON_CLIENT_ID, clientSecret: env.PATREON_CLIENT_SECRET, redirectUri: redirectUriFor(env, 'patreon') } : undefined

@@ -24,6 +24,8 @@ export const READS: Readonly<Record<string, string>> = {
 /** Notices a provider's API terms require on its connect screen, word for word (Etsy API Terms: trademark notice). */
 export const TRADEMARK_NOTICES: Readonly<Record<string, string>> = {
   etsy: "The term 'Etsy' is a trademark of Etsy, Inc. This application uses the Etsy API but is not endorsed or certified by Etsy, Inc.",
+  // Amazon's Acceptable Use Policy 2.4 (be explicit about the use of AI models) and 4.9 (what is shared, with whom).
+  amazon: 'Answers come from your own AI assistant, not from Amazon. Aggregate reads your settlements (read-only), checks each adds up to what Amazon paid, and shares them only with the AI assistants you connect, to answer you.',
 }
 import { ago } from '../lib/time.ts'
 import { Button, CopyButton, LinkButton, PlusAction, Row, Rows, Section } from '../ui/components.ts'
@@ -283,6 +285,14 @@ const NOT_READ_ONLY = new Set(['lemonsqueezy', 'expensify'])
 /** Mercury's partner terms: "Powered by Mercury" plus its not-a-bank disclosure, word for word from the Mercury Partner Media Kit. */
 const MERCURY_DISCLOSURE = 'Powered by Mercury. Mercury is a fintech company, not an FDIC-insured bank. Banking services provided through Choice Financial Group and Column N.A., Members FDIC.'
 
+/**
+ * Partner referral wording, by connector key: shown only when the server sends a referralUrl. The disclosure sits right
+ * next to the link. Kept as data so a later "Partners and referrals" page can list the same entries.
+ */
+export const REFERRALS: Record<string, { label: string; disclosure: string }> = {
+  mercury: { label: 'Don’t have Mercury? Open an account', disclosure: 'Aggregate may receive a referral fee from Mercury if you open an account.' },
+}
+
 /** Providers whose certification asks for their own wording on our plain buttons (no logo; 60fe3959, Intuit's review). */
 const CONNECT_WORDS: Record<string, string> = { xero: 'Connect to Xero', quickbooks: 'Connect to QuickBooks' }
 const DISCONNECT_WORDS: Record<string, string> = { xero: 'Disconnect from Xero', quickbooks: 'Disconnect from QuickBooks' }
@@ -460,7 +470,7 @@ function BankWithoutPlaid({ all, onClose, onBack }: { all: Connector[]; onClose:
 /** Connectors whose data is usually the person's own (an investor's portfolio): the connect drawer starts on Personal. */
 const PERSONAL_FIRST = new Set(['wefunder'])
 
-export function ConnectOne({ c, onClose, onBack, entityId, onDone }: { c: ConnectorDescription & { beta?: boolean }; onClose: () => void; onBack: (() => void) | null; entityId?: string; onDone?: () => void }) {
+export function ConnectOne({ c, onClose, onBack, entityId, onDone }: { c: ConnectorDescription & { beta?: boolean; referralUrl?: string }; onClose: () => void; onBack: (() => void) | null; entityId?: string; onDone?: () => void }) {
   const app = useApp()
   const [start, setStart] = useState<ConnectStart | null>(null)
   const [accounts, setAccounts] = useState<NewAccount[] | null>(null)
@@ -757,8 +767,11 @@ export function ConnectOne({ c, onClose, onBack, entityId, onDone }: { c: Connec
     ${c.key === 'plaid' && !limit && !demoOnly && !duplicate
       ? html`<p class="meta" style="margin-top:16px">By connecting, you agree to Aggregate’s <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a> and Plaid’s <a href="https://plaid.com/legal/#end-user-privacy-policy" target="_blank" rel="noopener noreferrer">End User Privacy Policy</a>.</p>`
       : null}
+    ${c.referralUrl && REFERRALS[c.key]
+      ? html`<p class="meta" style="margin-top:16px"><a class="link" href=${c.referralUrl} target="_blank" rel="noopener sponsored">${REFERRALS[c.key]!.label} ↗</a> ${REFERRALS[c.key]!.disclosure}</p>`
+      : null}
     ${c.key === 'mercury'
-      ? html`<p class="meta" style="margin-top:16px">${MERCURY_DISCLOSURE} <a class="link" href="https://mercury.com" target="_blank" rel="noopener noreferrer">mercury.com ↗</a></p>`
+      ? html`<p class="meta" style="margin-top:${c.referralUrl ? 8 : 16}px">${MERCURY_DISCLOSURE} <a class="link" href="https://mercury.com" target="_blank" rel="noopener noreferrer">mercury.com ↗</a></p>`
       : null}
     ${err ? html`<p class="err" role="alert">${err}</p>${duplicate ? null : html`<p class="meta" style="margin-top:8px">Still stuck? Email <a class="link" href=${'mailto:' + SUPPORT_EMAIL}>${SUPPORT_EMAIL}</a>.</p>`}` : null}
     ${duplicateOf ? html`<div class="links"><${LinkButton} onClick=${() => app.push({ kind: 'connection', id: duplicateOf })}>Open it</${LinkButton}></div>` : null}

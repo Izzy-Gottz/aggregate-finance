@@ -84,6 +84,20 @@ export const ERASE_WHEN_REVOKED: ReadonlySet<string> = new Set(['shopify'])
  * providers that ends the connection exactly like disconnecting here, data deleted, and the activity log says why.
  * Returns false when it isn't one of those (the connection then just needs reconnecting, as any lost sign-in).
  */
+/**
+ * A pasted key that gained rights to trade or move money (a connector's re-check threw code 'key_too_strong'): Aggregate
+ * never keeps such a credential. The connection is disconnected and its stored key deleted now; what it already
+ * brought in stays (nothing was wrong with the data), and the activity log says why. Reconnecting with a read-only key
+ * picks up again. Yisrael's rule, 2026-11-13: read-only keys only, checked at connect and before every sync.
+ */
+export async function dropWriteCapableKey(s: Pick<Deps, 'db'>, ws: string, connectionId: string): Promise<boolean> {
+  const conn = await s.db.selectFrom('connections').select(['display_name', 'status']).where('id', '=', connectionId).where('workspace_id', '=', ws).executeTakeFirst()
+  if (!conn || conn.status === 'disconnected') return false
+  await s.db.updateTable('connections').set({ status: 'disconnected', secret_enc: null, disconnected_at: new Date().toISOString() }).where('id', '=', connectionId).where('workspace_id', '=', ws).execute()
+  await noteConnection(s, ws, connectionId, `${conn.display_name || 'This connection'} was disconnected and its key deleted: the key can now trade or move money, and Aggregate keeps read-only keys only. Its data stays. Connect again with a read-only key to keep syncing.`)
+  return true
+}
+
 export async function eraseRevoked(s: Deps, ws: string, connectionId: string): Promise<boolean> {
   const conn = await s.db.selectFrom('connections').select(['connector_key', 'display_name', 'status']).where('id', '=', connectionId).where('workspace_id', '=', ws).executeTakeFirst()
   if (!conn || !ERASE_ON_DISCONNECT.has(conn.connector_key) || conn.status === 'disconnected') return false

@@ -38,6 +38,8 @@ export type Connector = ConnectorDescription & {
   setup?: ConnectorSetup
   /** Built to the provider's documentation but not yet tried with a real account: shown with a "Beta" chip. */
   beta?: boolean
+  /** A partner's referral link for people without an account (server env, e.g. AGFN_MERCURY_REFERRAL_URL); unset = none. */
+  referralUrl?: string
 }
 /** Shown as "Needs your own … app" with setup steps, never as a Connect button that can't work. */
 /** One name on the "Request it" list (names only, no logos). */
@@ -394,8 +396,10 @@ export interface AiDetail extends AiSummary {
 }
 
 export interface ConsentInfo {
-  /** "Claude", "ChatGPT", from the OAuth client registration. */
+  /** "Claude", "ChatGPT", from the OAuth client registration; a verified partner's name when `verified`. */
   clientName: string
+  /** A partner Aggregate verified by where the request returns (server verified-clients.ts): its key picks the logo. */
+  verified?: { key: string; name: string }
   /** Proposed grant: the person's defaults, narrowed to the requested scope. */
   shape: GrantShape
   /** What the person themselves can reach; the AI can't be given more. */
@@ -665,7 +669,7 @@ export interface AgfnApi {
 
   // OAuth consent for "Connect your AI" (#/connect-ai/consent?consent_code=…&client_id=…&scope=…)
   /** Defaults for the consent sentence (computed in the client from the workspace and the OAuth query). */
-  consentInfo(params: { clientId: string; clientName?: string; scope: string }): Promise<ConsentInfo>
+  consentInfo(params: { clientId: string; clientName?: string; scope: string; oauthQuery?: string }): Promise<ConsentInfo>
   /** Creates the grant, then continues the OAuth flow; returns where to send the browser (null in the demo). */
   consent(input: { clientId: string; clientName: string; shape: GrantShape; oauthQuery: string }): Promise<{ redirectTo: string | null }>
   /** "Don't allow": no grant; the AI app hears access_denied. */

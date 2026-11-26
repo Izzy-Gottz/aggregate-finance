@@ -2,7 +2,28 @@
 
 const DEFAULT_BASE = 'https://app.aggregate.finance'
 
-const baseUrl = (bundle) => String(bundle.authData.base_url || DEFAULT_BASE).replace(/\/+$/, '')
+// Only https, except a server on this machine (local development). Anything else is refused before a request is made.
+const baseUrl = (bundle) => {
+  const raw = String(bundle.authData.base_url || DEFAULT_BASE).trim().replace(/\/+$/, '')
+  let u
+  try {
+    u = new URL(raw)
+  } catch (e) {
+    throw new Error(`The server address "${raw}" isn't a web address. Leave it as ${DEFAULT_BASE}.`)
+  }
+  const local = u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)
+  if (u.protocol !== 'https:' && !local) throw new Error('The server address must start with https://.')
+  if (u.username || u.password || u.search || u.hash) throw new Error('The server address must be just the address, like https://app.example.com.')
+  return `${u.origin}${u.pathname === '/' ? '' : u.pathname}`
+}
+
+/** "Alex Morgan · Northwind Labs, Personal": who the key acts for and what it sees, at most 80 characters. */
+const connectionLabel = (me) => {
+  const who = me && me.acting_for ? String(me.acting_for) : 'Aggregate'
+  const names = ((me && me.companies) || []).map((c) => c && c.name).filter(Boolean)
+  const label = names.length ? `${who} · ${names.join(', ')}` : who
+  return label.length > 80 ? `${label.slice(0, 79)}…` : label
+}
 
 const addKey = (request, z, bundle) => {
   if (bundle.authData && bundle.authData.api_key) request.headers.Authorization = `Bearer ${bundle.authData.api_key}`
@@ -37,4 +58,4 @@ const get = async (z, bundle, path, params) => {
 
 const companyField = { key: 'company', label: 'Company', helpText: 'A company name, "Personal", or leave empty for every company this key can see.', required: false }
 
-module.exports = { DEFAULT_BASE, baseUrl, addKey, plainErrors, money, text, get, companyField }
+module.exports = { DEFAULT_BASE, baseUrl, connectionLabel, addKey, plainErrors, money, text, get, companyField }

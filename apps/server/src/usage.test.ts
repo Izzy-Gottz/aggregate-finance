@@ -4,7 +4,7 @@ import { boot, type Booted } from './boot.ts'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
 import { connectPglite, migrateToLatest, type CoreTables } from '@agfn/db'
-import { percentile, INSTANCE, UsageMeter } from './usage.ts'
+import { percentile, INSTANCE, UsageMeter, usageOrphans } from './usage.ts'
 
 const BASE = 'http://localhost:8787'
 let booted: Booted
@@ -91,6 +91,40 @@ describe('usage metering', () => {
       expect(await m.rollup(at.slice(0, 10))).toBe(2)
     } finally {
       await h.close()
+    }
+  }, 30_000)
+
+  it('a workspace deleted while the rollup runs gets no row (no orphan); orphans left before are found, then deleted', async () => {
+    for (const pg of [false, true]) {
+      const h = pg ? await connectPglite<CoreTables>() : null
+      const db = (h ? h.db : booted.services.db) as unknown as import('kysely').Kysely<any>
+      try {
+        if (h) await migrateToLatest(h.db)
+        const at = new Date().toISOString()
+        const day = at.slice(0, 10)
+        for (const id of ['keep', 'gone']) await db.insertInto('workspaces').values({ id, name: id, base_currency: 'USD', created_at: at }).execute()
+        const m = new UsageMeter(db as never, h ? h.kind : 'sqlite')
+        const snapshot = m.snapshot.bind(m)
+        // The deletion lands mid-rollup, after the workspace list was read (deleteWorkspace removes usage rows first).
+        m.snapshot = async (ws: string, d?: string) => {
+          if (ws === 'gone') await db.deleteFrom('workspaces').where('id', '=', 'gone').execute()
+          return snapshot(ws, d)
+        }
+        await m.rollup(day)
+        const rows = await db.selectFrom('usage_daily').select('workspace_id').where('day', '=', day).execute()
+        expect(rows.map((r) => r.workspace_id).sort()).toEqual([INSTANCE, 'keep'].sort())
+
+        // Orphans written before this fix (and late samples): counted, then deleted; the instance row stays.
+        await db.insertInto('usage_daily').values({ workspace_id: 'gone', day: '2026-01-01', json: '{}', created_at: at }).execute()
+        await db.insertInto('usage_samples').values({ workspace_id: 'gone', day, metric: 'sync_ms', value: 5, created_at: at }).execute()
+        expect(await usageOrphans(db as never)).toEqual({ daily: 1, samples: 1, workspaces: 1 })
+        expect(await usageOrphans(db as never)).toEqual({ daily: 1, samples: 1, workspaces: 1 }) // a dry run changes nothing
+        await usageOrphans(db as never, { apply: true })
+        expect(await usageOrphans(db as never)).toEqual({ daily: 0, samples: 0, workspaces: 0 })
+        expect(await db.selectFrom('usage_daily').select('workspace_id').where('workspace_id', '=', INSTANCE).execute()).toHaveLength(1)
+      } finally {
+        await h?.close()
+      }
     }
   }, 30_000)
 

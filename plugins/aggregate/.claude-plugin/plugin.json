@@ -2,7 +2,7 @@
   "name": "aggregate",
   "displayName": "Aggregate",
   "version": "0.1.1",
-  "description": "Read-only finance MCP server: ask about your cash, burn and runway across your banks, cards, payment apps, books and payroll. It can't move money.",
+  "description": "Finance MCP server: ask about your cash, burn and runway across your banks, cards, payment apps, books and payroll. Read tools, plus optional write tools that record entries in Aggregate only. It never moves money.",
   "author": { "name": "Aggregate", "url": "https://aggregate.finance" },
   "homepage": "https://aggregate.finance",
   "repository": "https://github.com/Izzy-Gottz/aggregate-finance",

@@ -14,6 +14,8 @@ module.exports = {
   version,
   platformVersion,
   authentication,
+  // Inputs reach perform exactly as typed (Zapier's D028); every field here is a plain optional string.
+  flags: { cleanInputData: false },
   beforeRequest: [addKey],
   afterResponse: [plainErrors],
   triggers: { [newTransaction.key]: newTransaction, [newReviewItem.key]: newReviewItem },

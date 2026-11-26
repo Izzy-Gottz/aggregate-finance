@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { BalanceSnapshot, ConnectionRef, NormalizedEvent, ProcessorBalanceTxn } from '@agfn/contracts'
 import { ConnectorError, MemoryRawSink, runSync } from '@agfn/connector-sdk'
 import { assertRedacted, fakeClock, fixtureFetch, runConnectorContract, type FixtureResponse, type FixtureRoute } from '@agfn/connector-sdk/testing'
-import { createEtsyConnector, ETSY_NO_SHOP, ETSY_REFUSED, ETSY_SIGN_IN_ONLY, ETSY_TOKEN_REJECTED, ETSY_WRONG_SCOPE, etsyChainBroken, getOnly, LEDGER_TYPES, NOT_REVOKED, verifierFor } from './index.ts'
+import { createEtsyConnector, ETSY_NO_SHOP, ETSY_REFUSED, ETSY_REVOKED, ETSY_SIGN_IN_ONLY, ETSY_TOKEN_REJECTED, ETSY_WRONG_SCOPE, etsyChainBroken, getOnly, LEDGER_TYPES, NOT_REVOKED, verifierFor } from './index.ts'
 
 type Row = Record<string, unknown>
 const fx = JSON.parse(readFileSync(new URL('../fixtures/redacted/etsy.json', import.meta.url), 'utf8')) as { me: Row; shop: Row; entries: Row[] }
@@ -290,6 +290,25 @@ describe('etsy connector', () => {
     const r = await runSync(m.connector, m.conn, null)
     expect(r.complete).toBe(true)
     expect(m.clock.sleeps).toContain(3000)
+  })
+
+  it('a refused refresh token (invalid_grant: revoked on Etsy, or 90 days unused) is a revoke, so the server deletes the data', async () => {
+    const due = { secret: { tokens: { accessToken: '7770001.old', refreshToken: '7770001.refresh-sample', expiresAt: Date.parse('2026-10-09T12:01:00Z') } } }
+    const refusing = (error: string) => [etsy()[0]!, { method: 'POST', match: '/v3/public/oauth/token', respond: { status: 400, json: { error, error_description: 'internal detail' } } } as FixtureRoute]
+    const e = (await steps(make(refusing('invalid_grant'), due))).error!
+    expect(e).toMatchObject({ kind: 'auth', code: 'revoked', message: ETSY_REVOKED, forUser: true })
+    // Etsy refusing the app itself (a suspended or wrong key) is never a seller's revoke: the data stays.
+    const app = (await steps(make(refusing('invalid_client'), due))).error!
+    expect(app.kind).toBe('auth')
+    expect(app.code).not.toBe('revoked')
+  })
+
+  it('401 and 403 from the API never count as a revoke (a suspended app key answers 403 for every shop)', async () => {
+    for (const status of [401, 403]) {
+      const e = (await steps(make(etsy({ hook: () => ({ status, json: { error: 'invalid_grant' } }) })))).error!
+      expect(e.kind).toBe('auth')
+      expect(e.code).not.toBe('revoked')
+    }
   })
 
   it('renews the one-hour access token before reading, and keeps the new one', async () => {

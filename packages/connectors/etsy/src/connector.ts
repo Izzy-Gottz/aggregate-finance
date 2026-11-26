@@ -27,7 +27,7 @@
 import { createHash, createHmac } from 'node:crypto'
 import type { ConnectBegin, ConnectBeginContext, Connector, ConnectionRef, ConnectorDescription, ConnectorHealth, NormalizedEvent, SyncResult } from '@agfn/contracts'
 import { ConnectorError, cursorCodec, healthFromError, isRecord, OAuthClient, requireSecret, str, systemClock, type ConnectorDeps, type FetchLike, type OAuthTokens } from '@agfn/connector-sdk'
-import { ETSY_AUTHORIZE_URL, ETSY_SCOPES, ETSY_TOKEN_URL, EtsyClient, unreadable } from './client.ts'
+import { ETSY_AUTHORIZE_URL, ETSY_REVOKED, ETSY_SCOPES, ETSY_TOKEN_URL, EtsyClient, unreadable } from './client.ts'
 import { accountId, chain, isChainEnd, isEntry, readEntry, row, snapshots, type ChainEnd, type Entry } from './ledger.ts'
 
 const PROVIDER = 'etsy'
@@ -114,6 +114,13 @@ export function createEtsyConnector(opts: EtsyConnectorOptions, deps: ConnectorD
 
   // The one POST: Etsy's token endpoint, form-encoded, client_id in the body. Etsy's docs send no client secret there
   // (the shared secret goes only in x-api-key), so none is given to the helper.
+  // Etsy refusing the refresh token itself (invalid_grant) means the seller revoked Aggregate on Etsy, or the refresh
+  // token went unused for 90 days: raised as code 'revoked' so the server deletes the data, as a disconnect here would.
+  // Only that: invalid_client (Etsy refusing the app itself, e.g. a suspended key) and any 401/403 from the API keep
+  // the data and ask the seller to connect again.
+  const isRefused = (e: unknown) => e instanceof ConnectorError && e.kind === 'auth' && e.code === 'invalid_grant'
+  const revoked = () => new ConnectorError('auth', ETSY_REVOKED, { provider: PROVIDER, code: 'revoked', forUser: true })
+
   const oauth = new OAuthClient({
     provider: PROVIDER,
     authorizeUrl: ETSY_AUTHORIZE_URL,
@@ -150,7 +157,12 @@ export function createEtsyConnector(opts: EtsyConnectorOptions, deps: ConnectorD
   async function tokenFor(conn: ConnectionRef, renew: boolean): Promise<{ token: string; renewed?: EtsySecret }> {
     const secret = requireSecret(PROVIDER, conn.secret, isSecret)
     if (!renew || !oauth.isExpired(secret.tokens, RENEW_EARLY_MS)) return { token: secret.tokens.accessToken }
-    const tokens = await oauth.refresh(secret.tokens)
+    let tokens: OAuthTokens
+    try {
+      tokens = await oauth.refresh(secret.tokens)
+    } catch (e) {
+      throw isRefused(e) ? revoked() : e
+    }
     const renewed: EtsySecret = { tokens }
     await deps.saveSecret?.(conn.id, renewed)
     return { token: tokens.accessToken, renewed }

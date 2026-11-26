@@ -242,6 +242,9 @@ function oauthQuery(): string {
   return location.search.slice(1)
 }
 
+/** Aggregate's mark (apps/site/brand/mark.svg), in the text colour so it reads in both themes. */
+const AGG_MARK = html`<svg viewBox="0 0 100 100" width="22" height="22" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round"><path d="M50 12V88M50 12 33 88M50 12 67 88M50 12 16 88M50 12 84 88" /></svg>`
+
 /** OAuth consent: what an AI asks for, written as the control sentence, before you approve (Better Auth redirects here). */
 export function ConsentPage() {
   const app = useApp()
@@ -249,7 +252,7 @@ export function ConsentPage() {
   const clientId = params.client_id ?? ''
   const scope = params.scope ?? ''
   const clientName = params.client_name
-  const { data: info, error, reload } = useLoad(() => app.api.consentInfo({ clientId, scope, ...(clientName ? { clientName } : {}) }), [clientId, scope])
+  const { data: info, error, reload } = useLoad(() => app.api.consentInfo({ clientId, scope, oauthQuery: oauthQuery(), ...(clientName ? { clientName } : {}) }), [clientId, scope])
   const [shape, setShape] = useState<GrantShape | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string | null>(null)
@@ -323,8 +326,12 @@ export function ConsentPage() {
       ${failed ? html`<h1>${expired ? 'This link expired' : 'That didn’t work'}</h1><p class="sub lead" role="alert">${failed}</p>${outdated ? html`<div class="stack" style="margin-top:32px"><${Button} big onClick=${() => location.reload()}>Reload</${Button}></div>` : null}` : null}
       ${!error && !info ? html`<p class="sub lead" role="status">Loading…</p>` : null}
       ${!error && !done && !failed && info && current && app.ws
-        ? html`<h1>Connect “${info.clientName}”?<span class="sub unverified"><span class="sr"> · </span>unverified name</span></h1>
+        ? html`${info.verified
+            ? html`<div class="partner-pair" aria-hidden="true"><span class=${`tile brand-${info.verified.key}`}></span><span class="pair-dots">···</span><span class="tile agg-mark">${AGG_MARK}</span></div>
+              <h1>Connect “${info.clientName}”?<span class="sub verified"><span class="sr"> · </span>verified</span></h1>`
+            : html`<h1>Connect “${info.clientName}”?<span class="sub unverified"><span class="sr"> · </span>unverified name</span></h1>`}
           ${params.redirect_uri ? html`<p class="sub">Sends you back to ${redirectPlace(params.redirect_uri)}</p>` : null}
+          ${!check && app.me?.email ? html`<p class="sub">Signed in as ${app.me.email} · <${LinkButton} onClick=${signInAgain}>Use another account</${LinkButton}></p>` : null}
           <p class="lead" style="margin-top:16px">${aiDisclosure(info.clientName)}</p>
           <p class="sub lead">Click any underlined words to change them.</p>
           <div style="margin-top:28px"><${ControlSentence} client=${info.clientName} shape=${current} entities=${app.ws.entities} allowedEntityIds=${info.allowedEntityIds} onChange=${setShape} /></div>

@@ -17,7 +17,7 @@ import { isReviewerEmail, reviewerAccess, reviewerBlocked } from './reviewer.ts'
 import { seedDemoAiWhenReady, tidyDemoReview, type DemoReviewPort } from '@agfn/demo'
 import { passkeysPossible } from './config.ts'
 
-type ConnectorRegistry = { installedConnectors?: (env: NodeJS.ProcessEnv, services?: { fileSource?: unknown }) => import('@agfn/sync').ConnectorFactory[] }
+type ConnectorRegistry = { installedConnectors?: (env: NodeJS.ProcessEnv, services?: { fileSource?: unknown; amazonAudit?: unknown }) => import('@agfn/sync').ConnectorFactory[] }
 
 /**
  * Wires in the installed slices: connectors (S2-S5 via @agfn/connector-registry), the ledger (S1, @agfn/core) and the
@@ -29,7 +29,7 @@ export async function loadInstalledModules(env: NodeJS.ProcessEnv, given?: { reg
   const registry = given?.registry ?? (await optionalImport<ConnectorRegistry>('@agfn/connector-registry'))
   if (registry?.installedConnectors) {
     const install = registry.installedConnectors
-    out.connectors = ({ fileSource }) => install(env, { fileSource })
+    out.connectors = ({ fileSource, amazonAudit }) => install(env, { fileSource, amazonAudit })
   }
   out.ledger = (h, config) => ledgerFor(h.db, config)
   // Finance (S1 + S4/S5 + S6) composed once per database; also registers the sync engine's book routing and

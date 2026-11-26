@@ -69,6 +69,7 @@ async function computeChecks(rc: ReadContext, opts: CheckOptions): Promise<Check
   results.push(...(await clearingAndSuspense(rc, entities, asOf)))
   results.push(...(await assertionChecks(rc, entities.map((e) => e.id), asOf)))
   results.push(...(await providerReports(rc, entities, asOf)))
+  results.push(...(await providerBalances(rc, entities, asOf)))
   results.push(...(await duplicateSources(rc, entities)))
   results.push(...(await possibleDuplicateAccounts(rc, entities, asOf)))
   results.push(...(await listingOutcomes(rc, entities)))
@@ -545,7 +546,7 @@ async function clearingAndSuspense(rc: ReadContext, entities: EntityInfo[], asOf
 }
 
 
-const PROVIDER_NAMES: Record<string, string> = { quickbooks: 'QuickBooks', xero: 'Xero', freshbooks: 'FreshBooks' }
+const PROVIDER_NAMES: Record<string, string> = { quickbooks: 'QuickBooks', xero: 'Xero', freshbooks: 'FreshBooks', zohobooks: 'Zoho Books' }
 
 /** Figures a store or invoicing tool reports, stored as report snapshots: not a company's books, so never compared with the ledger's P&L. */
 const NOT_BOOKS = new Set(['woocommerce', 'harvest', 'lightspeed', 'sumup', 'adsense', 'youtube', 'pinterest', 'squarespace', 'ownerrez', 'whop', 'mollie', 'wix', 'bigcommerce', 'zeffy'])
@@ -720,6 +721,60 @@ async function possibleDuplicateAccounts(rc: ReadContext, entities: EntityInfo[]
           message: `${dupName(a)} and ${dupName(b)} look like the same account — their balances have matched since ${first}. If they are the same, mark one a duplicate; if they are two different accounts, dismiss this.`,
         })
       }
+    }
+  }
+  return out
+}
+
+/** "2026-10-10 12:00 UTC" from an ISO timestamp. */
+const atTime = (t: string) => `${t.slice(0, 16).replace('T', ' ')} UTC`
+
+/**
+ * A provider's own account balances (its chart, e.g. Zoho Books' accounts receivable), each set beside the open
+ * documents read from it in the same sync. The latest snapshot of each connection counts. Base currency on both sides;
+ * a difference over one minor unit is flagged by name with both figures and the time of the read. Neither is adjusted.
+ */
+async function providerBalances(rc: ReadContext, entities: EntityInfo[], asOf: IsoDate): Promise<CheckResult[]> {
+  const out: CheckResult[] = []
+  const ids = entities.map((e) => e.id)
+  if (ids.length === 0) return out
+  const byEntity = new Map(entities.map((e) => [e.id, e]))
+  const reports = await rc.store.listRecords(rc.ws, { entityIds: ids, eventTypes: ['report.snapshot'], statuses: ['recorded'], fromDate: addDays(asOf, -400) })
+  const latest = new Map<string, SourceRecord>()
+  for (const r of reports) {
+    const ev = r.event
+    if (ev.type !== 'report.snapshot' || ev.kind !== 'balance_sheet' || !ev.balanceChecks?.length || ev.to > asOf || !r.entityId) continue
+    const key = `${r.entityId}|${r.connectionId}`
+    const prev = latest.get(key)
+    const pe = prev?.event as ReportSnapshot | undefined
+    if (!prev || !pe || ev.to > pe.to || (ev.to === pe.to && r.updatedAt > prev.updatedAt)) latest.set(key, r)
+  }
+  if (!latest.size) return out
+  const conns = new Map((await rc.directory.listConnections(rc.ws)).map((c) => [c.id, c]))
+  for (const r of latest.values()) {
+    const ev = r.event as ReportSnapshot
+    const e = byEntity.get(r.entityId as EntityId) as EntityInfo
+    const where = providerName(conns.get(r.connectionId))
+    for (const b of ev.balanceChecks ?? []) {
+      // Not added up (a module this sign-in can't read, a rate missing): nothing to compare, so nothing is said.
+      if (!b.read || b.provider.currency !== e.baseCurrency || b.read.currency !== e.baseCurrency) continue
+      const fmt = (m: number) => formatMoney(m, e.baseCurrency)
+      const diff = b.provider.minor - b.read.minor
+      if (Math.abs(diff) <= 1) {
+        out.push(ok('provider_report', e.id, `${e.name}: ${b.label} matches ${where} (${fmt(b.provider.minor)} as of ${atTime(b.asOf)})`, r.id))
+        continue
+      }
+      out.push({
+        name: 'provider_report',
+        status: 'fail',
+        entityId: e.id,
+        subjectId: r.id,
+        expectedMinor: b.provider.minor,
+        actualMinor: b.read.minor,
+        differenceMinor: diff,
+        currency: e.baseCurrency,
+        message: `${e.name}: ${b.label} is ${fmt(b.provider.minor)} in ${where} as of ${atTime(b.asOf)}, but the ${b.readAs} read from ${where} in the same sync (from ${atTime(b.readFrom)}) come to ${fmt(b.read.minor)}, ${fmt(Math.abs(diff))} ${diff > 0 ? 'less' : 'more'}. Aggregate is double-checking these numbers; a gap like this doesn’t by itself mean either one is wrong.`,
+      })
     }
   }
   return out

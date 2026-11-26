@@ -52,6 +52,7 @@ const SHOTS = [
   ['20-ai-drawer', '', '#/?d=ai:g_claude', 1100],
   ['21-connect-another-ai', '', '#/?d=connect-ai', 1300],
   ['22-ai-consent', '', '#/connect-ai/consent?client_id=claude&scope=read%20write&consent_code=demo', 900],
+  ['22-ai-consent-partner', 'partner', '#/connect-ai/consent?client_id=hermes&scope=read%20write&consent_code=demo', 900],
   ['30-connection', '', '#/?d=connection:c_mercury', 900],
   ['31-more-connections', '', '#/?d=connect', 1900],
   ['32-connect-bank', '', '#/?d=connect/connect:plaid', 900],

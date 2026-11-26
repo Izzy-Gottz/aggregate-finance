@@ -1,0 +1,80 @@
+{
+  "_note": "Hand-built from the shapes in Zoho Books' API v3 docs (www.zoho.com/books/api/v3/); synthetic names and numbers, never recorded from a real organization. Balances: accounts receivable 165.25 = invoices 50.25 + EUR 200 at 1.1 (220.00) - open credit note 30 - unused payments 50 and 25 (40 less 15 refunded); accounts payable 445 = bills 400 + 75 - open vendor credit 30.",
+  "organizations": [
+    { "organization_id": "700001", "name": "Sample Org One", "currency_code": "USD", "is_org_active": true, "plan_name": "STANDARD" },
+    { "organization_id": "700002", "name": "Sample Org Two", "currency_code": "EUR", "is_org_active": true, "plan_name": "FREE" },
+    { "organization_id": "700003", "name": "Closed Org", "currency_code": "USD", "is_org_active": false }
+  ],
+  "chartofaccounts": [
+    { "account_id": "900001", "account_name": "Sales", "account_type": "income" },
+    { "account_id": "900002", "account_name": "Rent Expense", "account_type": "expense" },
+    { "account_id": "900003", "account_name": "Business Checking", "account_type": "bank", "current_balance": 5000 },
+    { "account_id": "900004", "account_name": "Accrued Liabilities", "account_type": "other_current_liability" },
+    { "account_id": "900005", "account_name": "Cost of Goods Sold", "account_type": "cost_of_goods_sold" },
+    { "account_id": "900006", "account_name": "Accounts Receivable", "account_type": "accounts_receivable", "current_balance": 165.25 },
+    { "account_id": "900007", "account_name": "Accounts Payable", "account_type": "accounts_payable", "current_balance": 445 },
+    { "account_id": "900008", "account_name": "Petty Cash", "account_type": "cash", "current_balance": 120 }
+  ],
+  "invoices": [
+    { "invoice_id": "800001", "invoice_number": "INV-00001", "customer_name": "Sample Customer A", "status": "paid", "date": "2026-09-02", "due_date": "2026-09-16", "currency_code": "USD", "total": 1200, "balance": 0, "last_modified_time": "2026-09-20T10:00:00-0700" },
+    { "invoice_id": "800002", "invoice_number": "INV-00002", "customer_name": "Sample Customer B", "status": "overdue", "date": "2026-09-10", "due_date": "2026-09-24", "currency_code": "USD", "total": 300.5, "balance": 50.25, "last_modified_time": "2026-09-30T10:00:00-0700" },
+    { "invoice_id": "800003", "invoice_number": "INV-00003", "customer_name": "Sample Customer C", "status": "void", "date": "2026-09-12", "currency_code": "USD", "total": 50, "balance": 50 },
+    { "invoice_id": "800004", "invoice_number": "INV-00004", "customer_name": "Sample Customer EU", "status": "sent", "date": "2026-09-20", "due_date": "2026-10-20", "currency_code": "EUR", "exchange_rate": 1.1, "total": 200, "balance": 200 }
+  ],
+  "customer_payments": [
+    { "payment_id": "810001", "payment_number": "1", "invoice_number": "INV-00001", "date": "2026-09-15", "payment_mode": "banktransfer", "amount": 1200, "bcy_amount": 1200 },
+    { "payment_id": "810002", "payment_number": "2", "invoice_number": "INV-00002", "date": "2026-09-28", "payment_mode": "cash", "amount": 250.25, "bcy_amount": 250.25 },
+    { "payment_id": "810003", "payment_number": "3", "invoice_number": "INV-OLD", "date": "2025-01-10", "payment_mode": "check", "amount": 99, "bcy_amount": 99 },
+    { "payment_id": "810004", "payment_number": "4", "date": "2026-09-29", "payment_mode": "banktransfer", "amount": 40, "bcy_amount": 40 }
+  ],
+  "payment_detail": {
+    "810001": { "payment_id": "810001", "date": "2026-09-15", "payment_mode": "banktransfer", "amount": 1200, "customer_name": "Sample Customer A", "currency_code": "USD", "reference_number": "REF-1", "invoices": [{"invoice_id": "800001", "amount_applied": 1200}] },
+    "810002": { "payment_id": "810002", "date": "2026-09-28", "payment_mode": "cash", "amount": 250.25, "customer_name": "Sample Customer B", "currency_code": "USD", "invoices": [{"invoice_id": "800002", "amount_applied": 200.25}] },
+    "810003": { "payment_id": "810003", "date": "2025-01-10", "payment_mode": "check", "amount": 99, "customer_name": "Sample Customer Old", "currency_code": "USD", "invoices": [{"invoice_id": "799999", "amount_applied": 99}] },
+    "810004": { "payment_id": "810004", "date": "2026-09-29", "payment_mode": "banktransfer", "amount": 40, "amount_refunded": 15, "customer_name": "Sample Customer D", "currency_code": "USD", "invoices": [] }
+  },
+  "bills": [
+    { "bill_id": "820001", "bill_number": "B-1", "vendor_name": "Sample Supplier A", "status": "open", "date": "2026-09-05", "due_date": "2026-10-05", "currency_code": "USD", "total": 400, "balance": 400 },
+    { "bill_id": "820002", "bill_number": "B-2", "vendor_name": "Sample Supplier B", "status": "paid", "date": "2026-09-06", "currency_code": "USD", "total": 80, "balance": 0 },
+    { "bill_id": "820003", "bill_number": "B-3", "vendor_name": "Sample Supplier C", "status": "partially_paid", "date": "2026-09-07", "due_date": "2026-10-07", "currency_code": "USD", "exchange_rate": 1, "total": 100, "balance": 75 }
+  ],
+  "vendorpayments": [
+    { "payment_id": "830001", "vendor_name": "Sample Supplier B", "date": "2026-09-20", "payment_mode": "banktransfer", "amount": 80, "balance": 0, "bcy_balance": 0 }
+  ],
+  "vendorpayment_detail": {
+    "830001": { "payment_id": "830001", "vendor_name": "Sample Supplier B", "date": "2026-09-20", "payment_mode": "banktransfer", "amount": 80, "bills": [{"bill_payment_id": "830101", "bill_id": "820002", "amount_applied": 80}] }
+  },
+  "expenses": [
+    { "expense_id": "840001", "date": "2026-09-08", "account_name": "Rent Expense", "description": "September rent", "vendor_name": "Sample Landlord", "currency_code": "USD", "total": 1500, "status": "nonbillable" }
+  ],
+  "journals": [
+    { "journal_id": "850001", "journal_date": "2026-09-30", "entry_number": "1", "journal_type": "both", "status": "published" },
+    { "journal_id": "850002", "journal_date": "2026-09-30", "entry_number": "2", "journal_type": "both", "status": "published" },
+    { "journal_id": "850003", "journal_date": "2026-09-30", "entry_number": "3", "journal_type": "both", "status": "draft" }
+  ],
+  "journal_detail": {
+    "850001": { "journal_id": "850001", "journal_date": "2026-09-30", "notes": "Accrue rent", "journal_type": "both", "status": "published", "currency_code": "USD", "line_items": [{"account_id": "900002", "debit_or_credit": "debit", "amount": 50}, {"account_id": "900004", "debit_or_credit": "credit", "amount": 50}] },
+    "850002": { "journal_id": "850002", "journal_date": "2026-09-30", "notes": "Bank move", "journal_type": "both", "status": "published", "currency_code": "USD", "line_items": [{"account_id": "900003", "debit_or_credit": "debit", "amount": 10}, {"account_id": "900001", "debit_or_credit": "credit", "amount": 10}] },
+    "850003": { "journal_id": "850003", "journal_date": "2026-09-30", "notes": "Draft", "journal_type": "both", "status": "draft", "currency_code": "USD", "line_items": [{"account_id": "900002", "debit_or_credit": "debit", "amount": 5}, {"account_id": "900004", "debit_or_credit": "credit", "amount": 5}] }
+  },
+  "creditnotes": [
+    { "creditnote_id": "860001", "creditnote_number": "CN-00001", "status": "open", "date": "2026-09-25", "total": 100, "balance": 30, "customer_name": "Sample Customer B", "currency_code": "USD", "last_modified_time": "2026-09-27T10:00:00-0700" },
+    { "creditnote_id": "860002", "creditnote_number": "CN-00002", "status": "void", "date": "2026-09-26", "total": 10, "balance": 10, "customer_name": "Sample Customer C", "currency_code": "USD" }
+  ],
+  "creditnote_detail": {
+    "860001": { "creditnote_id": "860001", "creditnote_number": "CN-00001", "status": "open", "date": "2026-09-25", "total": 100, "balance": 30, "customer_name": "Sample Customer B", "currency_code": "USD", "invoices": [{"invoice_id": "800002", "invoice_number": "INV-00002", "amount": 50}] },
+    "860002": { "creditnote_id": "860002", "creditnote_number": "CN-00002", "status": "void", "date": "2026-09-26", "total": 10, "balance": 10, "customer_name": "Sample Customer C", "currency_code": "USD", "invoices": [] }
+  },
+  "creditnote_refunds": [
+    { "creditnote_refund_id": "861001", "creditnote_id": "860001", "date": "2026-09-27", "refund_mode": "cash", "creditnote_number": "CN-00001", "customer_name": "Sample Customer B", "amount_bcy": 20, "amount_fcy": 20 }
+  ],
+  "vendorcredits": [
+    { "vendor_credit_id": "870001", "vendor_credit_number": "DN-00001", "status": "open", "date": "2026-09-08", "total": 60, "balance": 30, "vendor_name": "Sample Supplier C", "currency_code": "USD", "exchange_rate": 1 }
+  ],
+  "vendor_credit_detail": {
+    "870001": { "vendor_credit_id": "870001", "vendor_credit_number": "DN-00001", "status": "open", "date": "2026-09-08", "total": 60, "total_credits_used": 25, "total_refunded_amount": 5, "balance": 30, "vendor_name": "Sample Supplier C", "currency_code": "USD", "exchange_rate": 1, "bills_credited": [{"bill_id": "820003", "vendor_credit_bill_id": "872001", "date": "2026-09-10", "bill_number": "B-3", "amount": 25}] }
+  },
+  "vendor_credit_refunds": [
+    { "vendor_credit_refund_id": "871001", "vendor_credit_id": "870001", "date": "2026-09-09", "refund_mode": "banktransfer", "vendor_credit_number": "DN-00001", "amount_bcy": 5, "amount_fcy": 5 }
+  ]
+}

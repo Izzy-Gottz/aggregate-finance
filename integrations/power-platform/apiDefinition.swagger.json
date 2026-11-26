@@ -1,0 +1,54 @@
+{
+  "swagger": "2.0",
+  "info": {
+    "title": "Aggregate",
+    "description": "Aggregate is a read-only finance hub. It brings a company's banks, cards, payment processors, books and payroll together as one reconciled set of numbers, so an agent can answer questions about cash, runway, transactions, invoices, bills, payroll and reports.",
+    "version": "1.0.0",
+    "contact": {
+      "name": "Aggregate support",
+      "url": "https://aggregate.finance/support",
+      "email": "support@aggregate.finance"
+    }
+  },
+  "host": "app.aggregate.finance",
+  "basePath": "/",
+  "schemes": ["https"],
+  "consumes": [],
+  "produces": [],
+  "paths": {
+    "/mcp": {
+      "post": {
+        "summary": "Aggregate finance data",
+        "description": "Reads the connected companies' cash, runway, transactions, invoices, bills, payroll, cap table and reports from Aggregate.",
+        "operationId": "InvokeMCP",
+        "x-ms-agentic-protocol": "mcp-streamable-1.0",
+        "responses": {
+          "200": {
+            "description": "Success"
+          }
+        }
+      }
+    }
+  },
+  "definitions": {},
+  "parameters": {},
+  "responses": {},
+  "securityDefinitions": {
+    "oauth2-auth": {
+      "type": "oauth2",
+      "flow": "accessCode",
+      "authorizationUrl": "https://app.aggregate.finance/api/auth/oauth2/authorize",
+      "tokenUrl": "https://app.aggregate.finance/api/auth/oauth2/token",
+      "scopes": {
+        "openid profile email offline_access finance:read": "Read the finance data the person allows, and stay connected."
+      }
+    }
+  },
+  "security": [{ "oauth2-auth": ["openid profile email offline_access finance:read"] }],
+  "tags": [],
+  "x-ms-connector-metadata": [
+    { "propertyName": "Website", "propertyValue": "https://aggregate.finance" },
+    { "propertyName": "Privacy policy", "propertyValue": "https://aggregate.finance/privacy" },
+    { "propertyName": "Categories", "propertyValue": "Finance;Data" }
+  ]
+}

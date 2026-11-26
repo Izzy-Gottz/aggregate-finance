@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "aggregate",
+  "version": "0.1.0",
+  "description": "Ask any AI assistant or agent about your companies' and your own money: cash, burn, runway, invoices, bills, payroll and the cap table, from your banks, cards, payment apps and books in one ledger. Hosted MCP server at app.aggregate.finance with its own OAuth sign-in. It can record entries you ask for; it never moves money. Includes a skill that maps money questions to the right tool. Free during beta.",
+  "author": {
+    "name": "Aggregate",
+    "email": "support@aggregate.finance",
+    "url": "https://aggregate.finance"
+  },
+  "homepage": "https://aggregate.finance",
+  "repository": "https://github.com/Izzy-Gottz/aggregate-finance",
+  "license": "AGPL-3.0-only",
+  "keywords": ["aggregate", "finance", "accounting", "bookkeeping", "banking", "runway", "invoices", "payroll", "mcp", "oauth"],
+  "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": {
+        "aggregate": { "trust": "untrusted" }
+      }
+    }
+  }
+}

@@ -325,7 +325,14 @@ button.health-line:hover { color: var(--ink); text-decoration: underline; text-u
 .meta a, .legal a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 
 /* Its own small line under the title: never a lone "·" starting a wrapped line on a phone (43, 10-27). */
-.unverified { display: block; margin-top: 4px; font-family: var(--font-sans, inherit); font-size: var(--fs-sub); font-weight: 400; }
+.unverified, .verified { display: block; margin-top: 4px; font-family: var(--font-sans, inherit); font-size: var(--fs-sub); font-weight: 400; }
+/* A verified partner on the AI consent screen: its mark, then ours (server verified-clients.ts). */
+.partner-pair { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+.partner-pair .tile { width: 40px; height: 40px; border-radius: 10px; }
+.partner-pair .pair-dots { color: var(--grey); letter-spacing: 2px; }
+.tile.agg-mark svg { width: 26px; height: 26px; }
+/* Pulse's mark (ui/brand/pulse, Pulse's own file, unchanged): it carries its own dark square, so it fills the tile. */
+.tile.brand-pulse { background: url('./brand/pulse/pulse-mark.svg') center / cover no-repeat; overflow: hidden; }
 
 .perms { margin: var(--s2) 0 0; padding-left: var(--s5); font-size: var(--fs-sub); color: var(--grey); }
 .perms li { list-style: '✓  '; }

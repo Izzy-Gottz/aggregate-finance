@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/pre
 import { describe, expect, it, vi } from 'vitest'
 import { HttpError } from '../api/http.ts'
 import { MockApi } from '../api/mock.ts'
+import type { SignInMethod } from '../api/types.ts'
 import '../test/setup.ts'
 import { tick } from '../test/setup.ts'
 import { html } from '../ui/html.ts'
@@ -105,11 +106,29 @@ describe('Reviewer access code', () => {
     expect(emailed).toBe(false)
   })
 
-  it('without reviewer links on, a reviewer-looking email is just an email', async () => {
+  it('a reviewer email gets the Password field without waiting on the sign-in-methods fetch', async () => {
+    for (const methods of [() => new Promise<never>(() => {}), async () => ['passkey', 'email'] as SignInMethod[]]) {
+      const api = new MockApi({ signedIn: false })
+      api.signInMethods = methods // never answers, or answers without 'reviewer' (what a failed fetch falls back to)
+      let emailed = false
+      api.signIn = async () => ((emailed = true), { ok: true as const, next: 'check_email' as const })
+      const v = start(api)
+      await screen.findByRole('heading', { name: 'Sign in' })
+      typeInto(screen.getByLabelText('Email'), 'reviewer-1@reviewers.aggregate.invalid')
+      typeInto(await screen.findByLabelText('Password'), 'rev-123')
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+      await screen.findByRole('region', { name: 'Money' })
+      expect(emailed).toBe(false)
+      v.unmount()
+    }
+  })
+
+  it('any other email still gets an email link, with no Password field', async () => {
     const api = new MockApi({ signedIn: false })
+    api.signInMethods = async () => ['passkey', 'email', 'reviewer']
     start(api)
-    await screen.findByRole('heading', { name: 'Sign in' })
-    typeInto(screen.getByLabelText('Email'), 'reviewer-1@reviewers.aggregate.invalid')
+    await screen.findByRole('button', { name: 'Reviewer? Use an access code' })
+    typeInto(screen.getByLabelText('Email'), 'reviewer-1@reviewers.aggregate.com')
     expect(screen.queryByLabelText('Password')).toBeNull()
     expect(screen.getByRole('button', { name: 'Email me a link' })).toBeTruthy()
   })
@@ -256,6 +275,26 @@ describe('onboarding', () => {
       expect(screen.queryByRole('button', { name: 'Email me a code' })).toBeNull()
       expect(screen.queryByRole('button', { name: 'Use a passkey' })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+      await waitFor(() => expect(went).toEqual([`replace ${location.pathname}#/sign-in?client_id=claude&scope=read&exp=1&sig=abc`, 'reload']))
+      expect(signedOut).toBe(true)
+    } finally {
+      for (const k of ['replace', 'reload'] as const) Object.defineProperty(window.location, k, { configurable: true, value: real[k] })
+    }
+  })
+
+  it('consent says which account is signed in, and "Use another account" signs out and comes back to this consent', async () => {
+    const api = new MockApi()
+    let signedOut = false
+    api.signOut = async () => void (signedOut = true)
+    const went: string[] = []
+    const real = { replace: window.location.replace, reload: window.location.reload }
+    Object.defineProperty(window.location, 'replace', { configurable: true, value: (u: string) => went.push(`replace ${u}`) })
+    Object.defineProperty(window.location, 'reload', { configurable: true, value: () => went.push('reload') })
+    try {
+      start(api, '#/connect-ai/consent?client_id=claude&scope=read&exp=1&sig=abc')
+      await screen.findByRole('heading', { name: 'Connect “Claude”? · unverified name' })
+      expect(screen.getByText(new RegExp(`Signed in as ${api.s.me.email.replace(/[.+]/g, '\\$&')}`))).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Use another account' }))
       await waitFor(() => expect(went).toEqual([`replace ${location.pathname}#/sign-in?client_id=claude&scope=read&exp=1&sig=abc`, 'reload']))
       expect(signedOut).toBe(true)
     } finally {
@@ -548,6 +587,26 @@ describe('Connect your AI', () => {
     const g = api.s.ais[api.s.ais.length - 1]!
     expect(g.shape.entityIds).toEqual(['e_acme', 'e_nex', 'e_personal'])
     expect(g.shape.write).toBe(false)
+  })
+
+  it('a verified partner: its name and logo beside ours, "verified", and saved under that name', async () => {
+    const api = new MockApi()
+    api.verifiedClient = { key: 'pulse', name: 'Pulse' }
+    start(api, '#/connect-ai/consent?client_id=hermes&client_name=Hermes%20Agent&scope=read&consent_code=c1')
+    await screen.findByRole('heading', { name: 'Connect “Pulse”? · verified' })
+    expect(screen.queryByText('unverified name')).toBeNull()
+    expect(document.querySelector('.partner-pair .tile.brand-pulse')).toBeTruthy()
+    expect(document.querySelector('.partner-pair .tile.agg-mark svg')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+    await screen.findByText(/Pulse is connected/)
+    expect(api.s.ais.at(-1)!.client).toBe('Pulse')
+  })
+
+  it('an unverified client: no logos, "unverified name"', async () => {
+    const api = new MockApi()
+    start(api, '#/connect-ai/consent?client_id=claude&scope=read&consent_code=c1')
+    await screen.findByRole('heading', { name: 'Connect “Claude”? · unverified name' })
+    expect(document.querySelector('.partner-pair')).toBeNull()
   })
 
   it('consent: your own Personal is on by default, can be turned off (then nudged), and back on', async () => {

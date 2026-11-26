@@ -32,6 +32,16 @@ describe('connector registry', () => {
     expect(installedConnectorList({ FRESHBOOKS_CLIENT_ID: 'c', FRESHBOOKS_CLIENT_SECRET: 's' }).map((c) => c.key)).toContain('freshbooks')
   })
 
+  it('Zoho Books appears only with its OAuth app keys; its sign-in asks for offline access', async () => {
+    expect(installedConnectorList({}).map((c) => c.key)).not.toContain('zohobooks')
+    const z = installedConnectorList({ ZOHO_CLIENT_ID: 'c', ZOHO_CLIENT_SECRET: 's', BASE_URL: 'https://app.example.com' }).find((c) => c.key === 'zohobooks')!
+    const c = z.factory({ raw: new MemoryRawSink() }) as Connector & { begin(ctx: { state: string }): Promise<ConnectBegin> }
+    const begin = (await c.begin({ state: 'st' } as never)) as { kind: string; url: string }
+    expect(begin.kind).toBe('oauth')
+    expect(new URL(begin.url).searchParams.get('access_type')).toBe('offline')
+    expect(new URL(begin.url).searchParams.get('redirect_uri')).toBe('https://app.example.com/api/connectors/zohobooks/callback')
+  })
+
   it("hides Rippling on the hosted service (its terms forbid using a customer's token for them); self-hosters keep it", () => {
     expect(installedConnectorList({}).map((c) => c.key)).toContain('rippling')
     expect(installedConnectorList({ AGFN_HOSTED: '1' }).map((c) => c.key)).not.toContain('rippling')
@@ -233,10 +243,11 @@ describe('connector registry', () => {
     expect(((await begin({}, 'expensify')) as { fields: Array<{ name: string }> }).fields.map((f) => f.name)).toEqual(['partnerUserID', 'partnerUserSecret'])
   })
 
-  it('Coinbase: self-hosters paste a View-only key; hosted has no Coinbase until its OAuth client is set, then sign-in only', async () => {
+  it('Coinbase: a View-only key on self-host and hosted alike (checked at connect and every sync); sign-in once its OAuth client is set', async () => {
     expect(installedConnectorList({}).map((c) => c.key)).toContain('coinbase')
-    expect(installedConnectorList({ AGFN_HOSTED: '1' }).map((c) => c.key)).not.toContain('coinbase')
+    expect(installedConnectorList({ AGFN_HOSTED: '1' }).map((c) => c.key)).toContain('coinbase')
     expect(((await begin({}, 'coinbase')) as { fields: Array<{ name: string }> }).fields.map((f) => f.name)).toEqual(['keyName', 'privateKey'])
+    expect(((await begin({ AGFN_HOSTED: '1' }, 'coinbase')) as { fields: Array<{ name: string }> }).fields.map((f) => f.name)).toEqual(['keyName', 'privateKey'])
     const hosted = { AGFN_HOSTED: '1', COINBASE_CLIENT_ID: 'c', COINBASE_CLIENT_SECRET: 's', BASE_URL: 'https://app.example.com' }
     const b = (await begin(hosted, 'coinbase')) as { kind: string; url: string }
     expect(b.kind).toBe('oauth')

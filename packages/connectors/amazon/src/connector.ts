@@ -30,6 +30,7 @@
 
 import type { ConnectBegin, ConnectBeginContext, Connector, ConnectionRef, ConnectorDescription, ConnectorHealth, NormalizedEvent, ProcessorBalanceTxn, SyncResult } from '@agfn/contracts'
 import { ConnectorError, currencyExponent, cursorCodec, healthFromError, isRecord, isoTimestamp, OAuthClient, requireSecret, str, systemClock, type ConnectorDeps, type FetchLike, type OAuthTokens } from '@agfn/connector-sdk'
+import { auditedFetch, type AmazonAuditSink } from './audit.ts'
 import { AMAZON_REGION, AmazonClient, LWA_TOKEN_URL, unreadable } from './client.ts'
 import { amountIn, emptyTotals, isTotals, Tally, verify, type Totals } from './settle.ts'
 import type { AmazonFinancialEventGroup } from './types.ts'
@@ -52,6 +53,8 @@ export interface AmazonConnectorOptions {
   app: { appId: string; clientId: string; clientSecret: string; redirectUri: string }
   /** The app is in Draft: consent and callback carry version=beta. Off once the app is published. */
   draft: boolean
+  /** The server's Amazon access log (docs/security/amazon-audit.md): every call, token renewal, connect and disconnect. */
+  audit?: AmazonAuditSink
 }
 
 export interface AmazonSecret {
@@ -179,7 +182,15 @@ export interface AmazonConnector extends Connector {
 export function createAmazonConnector(opts: AmazonConnectorOptions, deps: ConnectorDeps): AmazonConnector {
   const clock = deps.clock ?? systemClock
   const codec = cursorCodec<AmazonCursor>(PROVIDER, 1, isCursor)
-  const baseFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init))
+  const rawFetch: FetchLike = deps.fetch ?? ((input, init) => fetch(input, init))
+  const baseFetch: FetchLike = opts.audit ? auditedFetch(rawFetch, opts.audit) : rawFetch
+  const note = async (event: 'connect' | 'disconnect') => {
+    try {
+      await opts.audit?.({ event, operation: event, status: null })
+    } catch {
+      // The sink alerts on its own failures.
+    }
+  }
 
   // The one POST: Login with Amazon's token endpoint, form-encoded, client id and secret in the body (Amazon's docs).
   const oauth = new OAuthClient({
@@ -286,6 +297,7 @@ export function createAmazonConnector(opts: AmazonConnectorOptions, deps: Connec
       // One harmless read: the role reaches the seller's settlements.
       await new AmazonClient(tokens.accessToken, { ...deps, fetch: baseFetch }).groups(new Date(clock.now() - 7 * DAY).toISOString(), null)
       const secret: AmazonSecret = { tokens }
+      await note('connect')
       return { secret, config: { sellerId, marketplaceId: AMAZON_REGION.marketplaceId, displayName: 'Amazon' } }
     },
 
@@ -358,6 +370,7 @@ export function createAmazonConnector(opts: AmazonConnectorOptions, deps: Connec
 
     // Amazon has no call to end an authorization: only the seller can, in Seller Central (Revoke Authorizations).
     async disconnect() {
+      await note('disconnect')
       return { notRevoked: NOT_REVOKED }
     },
   }

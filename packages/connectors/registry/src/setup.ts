@@ -218,6 +218,22 @@ function optionalApps(env: Env): Array<{ key: string; name: string; setup: Omit<
       },
     },
     {
+      key: 'gemini',
+      name: 'Gemini (one-click sign-in)',
+      setup: {
+        kind: 'key' as const,
+        register: { name: 'Gemini OAuth applications', url: 'https://exchange.gemini.com/settings/api' },
+        redirectUri: redirectUriFor(env, 'gemini'),
+        env: ['GEMINI_CLIENT_ID', 'GEMINI_CLIENT_SECRET'],
+        steps: [
+          'Without these, people paste a Gemini API key with the Auditor role only, which works fine.',
+          'For one-click sign-in, create an OAuth2 application in Gemini (Settings → API → OAuth2 Applications) as a confidential client, tick only Account Read, Balances Read and History Read, and add the redirect URI shown here (Gemini takes one per application). Gemini reviews applications before production use.',
+          'Set GEMINI_CLIENT_ID and GEMINI_CLIENT_SECRET from the application. For an application made in Gemini’s sandbox, also set GEMINI_OAUTH_BASE=https://exchange.sandbox.gemini.com.',
+          restart,
+        ],
+      },
+    },
+    {
       key: 'polar',
       name: 'Polar (one-click sign-in)',
       setup: {

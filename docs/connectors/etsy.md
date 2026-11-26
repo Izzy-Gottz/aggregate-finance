@@ -52,9 +52,14 @@ currency.
 
 ## Disconnecting
 
-Disconnect Etsy in Aggregate at any time. Everything the connection brought in is deleted then, not just hidden. To end
-Aggregate's access on Etsy's side too, remove Aggregate from the apps allowed on your Etsy account. Deleting your
-Aggregate account deletes all of it.
+Disconnect Etsy in Aggregate at any time: open Connections, choose your Etsy connection, then Disconnect. Everything the
+connection brought in is deleted at once, not just hidden.
+
+To end Aggregate's access on Etsy's side too, open Shop Manager → Apps (or Account settings → Apps) in Etsy, find
+Aggregate and choose Revoke. Revoking there stops every sync right away. At the next renewal of its access (within a
+couple of hours), Etsy refuses it and Aggregate deletes everything the connection brought in, as a disconnect would. The
+same happens if the connection goes 90 days without renewing. Disconnecting in Aggregate deletes it at once. Deleting
+your Aggregate account deletes all of it.
 
 ## Questions
 

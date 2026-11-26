@@ -29,6 +29,7 @@ const STEPS: Record<string, string> = {
   paddle: 'In Paddle, revoke the API key.',
   chargebee: 'In Chargebee, delete the read-only key.',
   freshbooks: 'In FreshBooks, go to your account’s connected apps → Remove Aggregate.',
+  zohobooks: 'In Zoho, open your account’s Connected Apps (accounts.zoho.com → Sessions → Connected Apps) and remove Aggregate.',
   revenuecat: 'In RevenueCat, go to Project settings → API keys → Revoke the secret key.',
   appstore: 'In App Store Connect, revoke the key.',
   googleplay: 'In Google Play Console, remove the service account.',

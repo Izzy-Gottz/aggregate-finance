@@ -5,7 +5,7 @@ import { isConnectorError, MemoryRawSink, runSync } from '@agfn/connector-sdk'
 import { assertRedacted, fakeClock, fixtureFetch, runConnectorContract, type FixtureRoute } from '@agfn/connector-sdk/testing'
 import { describe, expect, it } from 'vitest'
 import { classifyCoinbaseError } from './client.ts'
-import { COINBASE_KEY_REFUSED_HOSTED, COINBASE_KEY_TOO_STRONG, COINBASE_NO_RATES_WARNING, createCoinbaseConnector, type CoinbaseSecret } from './connector.ts'
+import { COINBASE_KEY_GAINED_RIGHTS, COINBASE_KEY_TOO_STRONG, READ_ONLY_KEYS_ONLY, COINBASE_NO_RATES_WARNING, createCoinbaseConnector, type CoinbaseSecret } from './connector.ts'
 import { coinbaseJwt, loadCoinbaseKey } from './jwt.ts'
 import { usdValue } from './map.ts'
 
@@ -21,16 +21,16 @@ const fx = JSON.parse(readFileSync(new URL('../fixtures/redacted/coinbase.json',
 const NOW = Date.parse('2026-10-14T12:00:00Z')
 const REDIRECT = 'https://app.example.com/api/connectors/coinbase/callback'
 
-const routes = (o: { rates?: boolean; perms?: 'view' | 'trade' } = {}): FixtureRoute[] => [
+const routes = (o: { rates?: boolean; perms?: 'view' | 'trade' | Record<string, unknown> } = {}): FixtureRoute[] => [
   { match: (u) => u.pathname === '/v2/accounts', respond: (u) => ({ json: u.searchParams.get('limit') === '1' && !u.searchParams.get('starting_after') ? fx.accounts[''] : fx.accounts[u.searchParams.get('starting_after') ?? ''] }) },
   { match: (u) => u.pathname === '/v2/exchange-rates', respond: o.rates === false ? { status: 503, json: {} } : { json: fx.rates } },
   { match: (u) => u.pathname === '/v2/accounts/acct-usd/transactions', respond: (u) => ({ json: fx.transactions[u.searchParams.get('starting_after') ?? ''] }) },
-  { match: (u) => u.pathname === '/api/v3/brokerage/key_permissions', respond: { json: fx.permissions[o.perms ?? 'view'] } },
+  { match: (u) => u.pathname === '/api/v3/brokerage/key_permissions', respond: { json: typeof o.perms === 'object' ? o.perms : fx.permissions[o.perms ?? 'view'] } },
   { match: (u) => u.pathname === '/oauth2/token', respond: (_u, body) => ({ json: (body as Record<string, string>).grant_type === 'refresh_token' ? fx.refreshed : fx.token }) },
   { match: (u) => u.pathname === '/oauth2/revoke', respond: { json: {} } },
 ]
 
-function make(o: { secret?: CoinbaseSecret; saved?: unknown[]; extra?: FixtureRoute[]; rates?: boolean; perms?: 'view' | 'trade'; hosted?: boolean; oauth?: boolean } = {}) {
+function make(o: { secret?: CoinbaseSecret; saved?: unknown[]; extra?: FixtureRoute[]; rates?: boolean; perms?: 'view' | 'trade' | Record<string, unknown>; hosted?: boolean; oauth?: boolean } = {}) {
   const ff = fixtureFetch([...(o.extra ?? []), ...routes(o)])
   const connector = createCoinbaseConnector({
     deps: { raw: new MemoryRawSink(), fetch: ff.fetch, clock: fakeClock(NOW), random: () => 0.5, saveSecret: async (_id, s) => void o.saved?.push(s) },
@@ -240,11 +240,36 @@ describe('coinbase: API keys (self-hosted)', () => {
     expect(() => loadCoinbaseKey('-----BEGIN PRIVATE KEY-----\nnope\n-----END PRIVATE KEY-----')).toThrow(/Coinbase API key/)
   })
 
-  it('hosted: no key form and no pasted key, sign-in only', async () => {
+  it('hosted: takes a View-only key (refuses one that can trade), and still prefers sign-in when it is set up', async () => {
     const k = edKey()
-    const h = make({ oauth: false, hosted: true })
-    await expect(h.connector.begin({ workspaceId: 'ws', redirectUri: REDIRECT, state: 's', userRef: 'u' })).rejects.toMatchObject({ message: COINBASE_KEY_REFUSED_HOSTED })
-    await expect(h.connector.connect({ keyName: k.name, privateKey: k.privateKey })).rejects.toMatchObject({ message: COINBASE_KEY_REFUSED_HOSTED })
+    const begin = await make({ oauth: false, hosted: true }).connector.begin({ workspaceId: 'ws', redirectUri: REDIRECT, state: 's', userRef: 'u' })
+    expect(begin).toMatchObject({ kind: 'api_key' })
+    expect((begin as { permissions: string[] }).permissions[0]).toBe(READ_ONLY_KEYS_ONLY)
+    expect((await make({ oauth: false, hosted: true }).connector.connect({ keyName: k.name, privateKey: k.privateKey })).secret).toEqual({ kind: 'key', name: k.name, privateKey: k.privateKey })
+    await expect(make({ oauth: false, hosted: true, perms: 'trade' }).connector.connect({ keyName: k.name, privateKey: k.privateKey })).rejects.toMatchObject({ kind: 'invalid_input', message: COINBASE_KEY_TOO_STRONG })
     expect((await make({ hosted: true }).connector.begin({ workspaceId: 'ws', redirectUri: REDIRECT, state: 's', userRef: 'u' })).kind).toBe('oauth')
+  })
+
+  it('every sync re-checks a key: one that gained trade or transfer rights stops with key_too_strong, before any read', async () => {
+    const k = edKey()
+    const secret: CoinbaseSecret = { kind: 'key', name: k.name, privateKey: k.privateKey }
+    const ok = make({ oauth: false, hosted: true, secret })
+    await expect(runSync(ok.connector, ok.conn, null)).resolves.toBeTruthy()
+    const bad = make({ oauth: false, hosted: true, secret, perms: 'trade' })
+    await expect(bad.connector.sync(bad.conn, null)).rejects.toMatchObject({ kind: 'auth', code: 'key_too_strong', message: COINBASE_KEY_GAINED_RIGHTS })
+    expect(bad.ff.calls.map((c) => new URL(c.url).pathname)).toEqual(['/api/v3/brokerage/key_permissions'])
+  })
+
+  it('fails closed: an answer that doesn’t say trade and transfer are off is refused at connect and stops a sync', async () => {
+    const k = edKey()
+    const input = { keyName: k.name, privateKey: k.privateKey }
+    const secret: CoinbaseSecret = { kind: 'key', name: k.name, privateKey: k.privateKey }
+    for (const perms of [{ can_view: true }, { can_view: true, can_trade: false }, { can_view: true, can_transfer: false }, { can_trade: false, can_transfer: false }]) {
+      await expect(make({ oauth: false, hosted: true, perms }).connector.connect(input)).rejects.toMatchObject({ kind: 'invalid_input' })
+    }
+    for (const perms of [{ can_view: true }, { can_view: true, can_trade: false }, { can_view: true, can_transfer: false }]) {
+      const m = make({ oauth: false, hosted: true, secret, perms })
+      await expect(m.connector.sync(m.conn, null)).rejects.toMatchObject({ kind: 'transient' })
+    }
   })
 })

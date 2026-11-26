@@ -12,8 +12,8 @@ it('the production dependency stage strips native addons and refuses any that re
 
 it('the image carries every public doc the server renders (a missing one shows "Not published yet")', async () => {
   const docker = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8')
-  const { PUBLIC_DOCS } = await import('../apps/server/src/legal.ts')
-  for (const { file } of Object.values(PUBLIC_DOCS)) expect(docker, file).toContain(`COPY docs/${file} ./docs/${file}`)
+  const { PUBLIC_DOCS, HIDDEN_DOCS } = await import('../apps/server/src/legal.ts')
+  for (const { file } of [...Object.values(PUBLIC_DOCS), ...Object.values(HIDDEN_DOCS)]) expect(docker, file).toContain(`COPY docs/${file} ./docs/${file}`)
   expect(docker).toContain('COPY docs/institutions.json ./docs/institutions.json')
 })
 

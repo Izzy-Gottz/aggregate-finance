@@ -22,6 +22,12 @@ A few providers don't offer read-only access, so what they give us could do more
 accounting permission covers reading and writing), BILL (its sync token can edit records but can't pay anyone or move
 money), Lemon Squeezy and Expensify. Aggregate only reads from all four; our code makes no changes in them.
 
+Where a provider connects only with a key you paste, Aggregate asks for a read-only key. For crypto exchanges such as
+Coinbase it checks the key's permissions when you connect and refuses one that can trade, deposit or withdraw. It
+checks again before every sync, and if a key has gained those rights it stops, disconnects it and deletes its copy of
+the key; what it already brought in stays. Where a provider can tell us a key's permissions (WooCommerce, for one), we
+check those too.
+
 Bank connections go through Plaid or SimpleFIN: you sign in with your bank on their screen, never on ours, and we never
 see your bank password.
 
@@ -93,7 +99,9 @@ encrypted as described above, and backups are encrypted before they leave the se
 We keep what your connections bring in (accounts, balances, transactions, invoices, bills, payroll and investment
 records) for as long as your workspace exists, so the numbers stay reconciled. The provider's raw responses for a
 disconnected connection are deleted 30 days after you disconnect it. Deleting a workspace deletes its records and
-files right away, and they age out of backups within 30 days.
+files right away, and they age out of backups within 30 days. One exception: if you connect Amazon, a log of when
+Aggregate called Amazon, which kind of call and whether it worked (no amounts, names or Amazon ids) is kept 13 months,
+as Amazon requires, even after the workspace is deleted.
 
 ## Who at Aggregate can see your data
 

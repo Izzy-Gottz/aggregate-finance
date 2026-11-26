@@ -1,7 +1,7 @@
 import { Kysely, PostgresDialect } from 'kysely'
 import pg from 'pg'
 import { nodeSqliteDialect } from './sqlite-dialect.ts'
-import { ownerPool, registerOwner, rlsEnabled, rlsPool } from './rls.ts'
+import { isHostedDb, ownerPool, registerOwner, rlsEnabled, rlsPool } from './rls.ts'
 import { perfCount, perfEnabled, perfPool } from './perf.ts'
 import { heldCheckPool } from './held.ts'
 
@@ -81,6 +81,11 @@ export function connect<T>(url: string): DbHandle<T> {
     return { db, kind: 'sqlite', close: () => db.destroy() }
   }
   if (url.startsWith('postgres://') || url.startsWith('postgresql://')) {
+    // Hosted data is under forced row-level security. Without AGFN_PG_RLS=1 nothing stamps the bypass, so on Amazon RDS
+    // (whose owner has no BYPASSRLS, unlike Neon's) cross-workspace work such as an `agfn` command run without the
+    // server's env would silently read zero rows: an empty backup, a purge that deletes nothing. Refuse instead.
+    if (!rlsEnabled() && isHostedDb(process.env, url))
+      throw new Error('This is hosted Aggregate (AGFN_HOSTED=1 or a Neon or RDS database) and AGFN_PG_RLS=1 is not set. Without it every query here would see no rows on RDS. Run with the server\'s environment (AGFN_PG_RLS=1). Refusing to connect.')
     const raw = new pg.Pool({ connectionString: url, max: Number(process.env.DB_POOL_MAX ?? 10), connectionTimeoutMillis: checkoutMs() })
     // A connection the server ends (restart, idle-in-transaction timeout, network blip) emits 'error'. Unhandled, that
     // kills the whole process; handled, only the query on that connection fails and the pool replaces it.

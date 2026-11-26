@@ -164,9 +164,13 @@ export class MockApi implements AgfnApi {
     this.s.signedIn = false
   }
 
-  consentInfo(p: { clientId: string; clientName?: string; scope: string }) {
+  /** Tests set this to play a verified partner (the server's verified-clients.ts). */
+  verifiedClient: { key: string; name: string } | null = null
+  consentInfo(p: { clientId: string; clientName?: string; scope: string; oauthQuery?: string }) {
+    const v = this.verifiedClient
     return this.ok({
-      clientName: p.clientName ?? (p.clientId === 'chatgpt' ? 'ChatGPT' : 'Claude'),
+      clientName: v ? v.name : (p.clientName ?? (p.clientId === 'chatgpt' ? 'ChatGPT' : 'Claude')),
+      ...(v ? { verified: v } : {}),
       shape: { entityIds: 'all' as const, dataTypes: withOwnPersonal(['balances', 'transactions', 'invoices', 'bills', 'buckets', 'reports'], this.s.entities), write: p.scope.includes('write'), reviewMode: this.s.prefs.aiReviewMode ? ('review_all' as const) : ('instant' as const), expiresAt: new Date(Date.now() + 90 * 86_400_000).toISOString() },
       allowedEntityIds: 'all' as const,
     })

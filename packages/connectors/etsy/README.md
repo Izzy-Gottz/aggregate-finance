@@ -51,6 +51,11 @@ Disconnect can't end the grant: Etsy documents no revoke endpoint. It tells the 
 Shop" gives Shop Manager → Apps → Revoke; a copy of it and several app vendors give Account settings → Apps, also reachable at
 etsy.com/your/apps.)
 
+A revoke on Etsy's side deletes too: the next token renewal gets `invalid_grant`, raised as auth code `revoked`, and the
+server erases the connection (ERASE_ON_DISCONNECT). Only that: `invalid_client` (Etsy refusing the app, e.g. a suspended
+key) and any 401/403 from the API keep the data, since a suspended key answers 403 for every shop. A refresh token unused
+for 90 days also gets `invalid_grant`, so it deletes too.
+
 ## Rows
 
 One row per ledger entry, external id `etsy:<entry_id>`, dated at the entry's `created_timestamp`, on the account

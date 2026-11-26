@@ -103,6 +103,21 @@ jobs:
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
         run: node -e "import('./packages/db/src/index.ts').then(async m=>{const h=m.connect(process.env.DATABASE_URL);await m.migrateToLatest(h.db);await h.close();console.log('ok')})"
+      # The RDS shape (docs/security/rls.md): an owner that is not a superuser and has no BYPASSRLS, with agfn_app made
+      # for it as on RDS. Every red-team and scenario test then runs on its own fresh database under forced RLS, so a
+      # cross-workspace path that forgot its bypass reads zero rows and fails here (redteam/23 checks the jobs).
+      - name: Row-level security as RDS runs it
+        env:
+          PGPASSWORD: postgres
+          AGFN_TEST_PG_RLS: "1"
+          AGFN_TEST_PG_URL: postgres://agfn_owner:ownerpw@localhost:5432/agfn_base
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 \
+            -c "create role agfn_owner login password 'ownerpw' nosuperuser nobypassrls createdb nocreaterole" \
+            -c "create role agfn_app nologin nosuperuser nobypassrls" \
+            -c "grant agfn_app to agfn_owner with admin option, set true, inherit false" \
+            -c "create database agfn_base owner agfn_owner"
+          npx vitest run apps/server/src/redteam apps/server/src/scenarios
   secrets:
     runs-on: ubuntu-latest
     steps:

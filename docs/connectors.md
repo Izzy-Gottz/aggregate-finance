@@ -34,11 +34,12 @@ isn't offered on the hosted app.
 | Gumroad | Sales | Beta |
 | App Store | App sales and subscriptions | Beta |
 | Google Play | App sales and subscriptions | Beta |
-| PayPal, Lemon Squeezy, Chargebee | Sales and payouts | Self-host |
+| Chargebee | Subscriptions and MRR, with a read-only key Aggregate checks before it connects and on every sync | Beta |
+| PayPal, Lemon Squeezy | Sales and payouts | Self-host |
 | Patreon | Memberships and MRR | Self-host |
-| WooCommerce | Monthly sales reported by the store, with refunds, shipping and sales tax apart. Not booked revenue: the money arrives through Stripe, PayPal or your bank | Self-host |
+| WooCommerce | Monthly sales reported by the store, with refunds, shipping and sales tax apart. Not booked revenue: the money arrives through Stripe, PayPal or your bank | Beta |
 | BigCommerce | Monthly orders less refunds, in each currency, by the store's own time zone. Totals only, no customer details. Includes tax and shipping. No fees: BigCommerce doesn't share them. Not booked revenue: the money arrives through your payment provider | Self-host |
-| Amazon | Each settlement Amazon paid you (US store): sales, Amazon's fees, refunds, chargebacks, other adjustments and the payout to your bank, in each currency. Each settlement is checked to add up to what Amazon paid before anything is recorded. Marketplace tax Amazon collects and remits is kept out of revenue. Read-only; no buyer names, addresses or other personal data | In development |
+| Amazon | Each settlement Amazon paid you (US store): sales, Amazon's fees, refunds, chargebacks, other adjustments and the payout to your bank, in each currency. Each settlement is checked to add up to what Amazon paid before anything is recorded. Marketplace tax Amazon collects and remits is kept out of revenue. Read-only; no buyer names, addresses or other personal data. Needs a US Seller Central account; the beta will take up to 25 sellers | Beta |
 | Etsy | Every entry in your Etsy Payments account: sales, Etsy's fees, refunds and each deposit to your bank, with the sales tax Etsy collects and remits recorded as tax, not revenue. Each entry is checked against Etsy's running balance before anything is recorded. Read-only; no buyer names, addresses or messages | In development |
 | Lightspeed Retail (X-Series) | Monthly sales reported by the store, with refunds and sales tax apart. Totals only, no item-level data. Not booked revenue: the money arrives through your bank or processor | Self-host |
 | Mollie | Mollie's own monthly balance report per currency: payments, refunds, chargebacks, Mollie fees and their net, other balance moves, payouts to your bank, and the balance at month end. Each month is checked from opening to closing balance. Totals only, no customer details. Months on Amsterdam time | Self-host |
@@ -61,6 +62,8 @@ The term 'Etsy' is a trademark of Etsy, Inc. This application uses the Etsy API 
 | QuickBooks Online | Invoices, bills, accounts and reports from your books (read endpoints only) | Live |
 | Xero | Invoices, bills, accounts and reports from your books | Live, limited availability |
 | BILL | Bills you owe and invoices you've sent | Live |
+| FreshBooks | Invoices, payments, bills, expenses and adjustment journals from your books, checked each month against FreshBooks' own profit and loss report (read-only) | Beta |
+| Zoho Books | Invoices, customer payments, bills, vendor payments, expenses and journals from your books, in every Zoho data centre (read-only) | Beta |
 | Expensify | Expense reports | Self-host |
 | Harvest | Monthly invoiced and paid totals in each currency, with tax apart. Not booked revenue: the same invoices may be in your books, and the money arrives through your bank. Paid totals miss payments on invoices issued more than 12 months before the first month shown | Self-host |
 
@@ -68,7 +71,7 @@ The term 'Etsy' is a trademark of Etsy, Inc. This application uses the Etsy API 
 
 | Connection | What it brings in | Hosted |
 |---|---|---|
-| Deel | Payroll and contractor payments, through Deel's sign-in (open to other organizations once Deel's marketplace review finishes) | Coming soon |
+| Deel | Payroll and contractor payments, through Deel's sign-in. Paused for new connections until Deel's marketplace review finishes; existing connections keep updating | Paused for new connections |
 | Any payroll provider | Payroll runs spotted in your bank data | Live |
 | Justworks (direct), Rippling | Payroll runs | Self-host |
 | Finch | Payroll from many providers | Coming soon |
@@ -79,7 +82,11 @@ The term 'Etsy' is a trademark of Etsy, Inc. This application uses the Etsy API 
 |---|---|---|
 | Wefunder | The companies you've invested in through Wefunder | Live |
 | Cap table | Built in: shareholders, SAFEs and option pools. Imports Pulley, Carta and Mantle exports, CSV and Open Cap Table Format | Live |
-| Carta (direct), Coinbase | Cap table; crypto balances | Self-host |
+| Carta (direct) | Cap table | Self-host |
+| Coinbase | Crypto balances and cash wallets, with a View-only key Aggregate checks before it connects and on every sync | Beta |
+| Gemini | Balances (crypto with their dollar value), fiat deposits and withdrawals, and trades against dollars, euros, pounds or Singapore dollars. Read-only keys only: Aggregate checks the key has the Auditor role alone and refuses any other | Beta |
+| Binance.US | Balances (crypto with their dollar value) and trades against US dollars. Read-only keys only: Aggregate checks the key can't trade or withdraw and refuses any other | Beta |
+| Kraken | Cash and crypto balances and the cash ledger, with a read-only key Aggregate checks before it connects and on every sync | Beta |
 
 ## Everything else
 

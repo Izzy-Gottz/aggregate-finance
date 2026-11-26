@@ -26,6 +26,7 @@ export const PAGE_SIZE = 100
 export const REQUESTS_PER_SECOND = 4
 
 export const ETSY_TOKEN_REJECTED = 'Etsy no longer accepts Aggregate’s access to this shop, so this sync stopped. No totals were changed. Connect Etsy again.'
+export const ETSY_REVOKED = 'Etsy no longer lets Aggregate renew its access to this shop (it was revoked on Etsy, or unused for 90 days), so your Etsy data was deleted from Aggregate. Connect Etsy again to bring it back.'
 export const ETSY_REFUSED = 'Etsy refused to show this shop’s payment account, so this sync stopped. No totals were changed. In Etsy, check Aggregate is still allowed under your account’s apps, then connect Etsy again.'
 
 /** Everything the Open API receives passes through here. See the note at the top of this file. */

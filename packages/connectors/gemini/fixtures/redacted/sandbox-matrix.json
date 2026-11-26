@@ -1,0 +1,40 @@
+{
+  "recorded": "2026-11-13",
+  "base": "api.sandbox.gemini.com",
+  "results": {
+    "auditor": {
+      "level": "master",
+      "roles": {
+        "isAuditor": true,
+        "isTrader": false,
+        "isFundManager": false,
+        "isAccountAdmin": false
+      },
+      "hasCounterpartyId": false,
+      "verdict": "ok",
+      "connect": "accepted",
+      "subaccounts": 1,
+      "accountList": {
+        "status": 200,
+        "count": 1,
+        "exchangeOpen": 1
+      },
+      "balances": {
+        "status": 200,
+        "count": 6
+      }
+    },
+    "trader": {
+      "level": "master",
+      "roles": {
+        "isAuditor": false,
+        "isTrader": true,
+        "isFundManager": false,
+        "isAccountAdmin": false
+      },
+      "hasCounterpartyId": false,
+      "verdict": "too_strong",
+      "connect": "refused (invalid_input)"
+    }
+  }
+}

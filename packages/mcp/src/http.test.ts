@@ -105,7 +105,7 @@ describe('MCP over Streamable HTTP', () => {
     expect(bad.status).toBe(401)
     expect(bad.headers.get('www-authenticate')).toContain('error="invalid_token"')
     const prm = await (await req('/.well-known/oauth-protected-resource/mcp')).json()
-    expect(prm).toMatchObject({ resource: RESOURCE, authorization_servers: ['https://agfn.test'], scopes_supported: ['finance:read', 'records:write'], bearer_methods_supported: ['header'] })
+    expect(prm).toMatchObject({ resource: RESOURCE, authorization_servers: ['https://agfn.test'], scopes_supported: ['finance:read', 'records:write', 'offline_access'], bearer_methods_supported: ['header'] })
   })
 
   it('rejects foreign browser origins (DNS rebinding / CSRF)', async () => {

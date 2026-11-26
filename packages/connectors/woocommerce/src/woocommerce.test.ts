@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ConnectionRef, NormalizedEvent, ReportSnapshot } from '@agfn/contracts'
 import { MemoryRawSink, runSync } from '@agfn/connector-sdk'
 import { assertRedacted, fakeClock, fixtureFetch, runConnectorContract, type FixtureResponse, type FixtureRoute } from '@agfn/connector-sdk/testing'
-import { createWooCommerceConnector, NOT_REVOKED, type WooConnectorOptions } from './index.ts'
+import { createWooCommerceConnector, NOT_REVOKED, WOO_KEY_GAINED_RIGHTS, type WooConnectorOptions } from './index.ts'
 
 interface Order { id: number; status: string; currency: string; date_created: string; total: string; total_tax: string; shipping_total: string }
 interface Refund { id: number; parent_id: number; date_created: string; amount: string; line_items: Array<{ total: string; total_tax: string }>; shipping_lines: Array<{ total: string; total_tax: string }>; fee_lines: Array<{ total: string; total_tax: string }> }
@@ -502,6 +502,21 @@ describe('connect', () => {
       expect(posts).toHaveLength(1)
       expect(posts[0]!.url).toBe(`${BASE}/wp-json/wc/v3/aggregate-read-only-check`)
       expect(posts[0]!.body).toBeUndefined()
+    })
+    it('hosted: each sync run re-checks once; a key that gained write rights is dropped, an unclear answer stops the sync', async () => {
+      await expect(make([writeKey, ...store()], { hosted: true }).connector.sync(conn, null)).rejects.toMatchObject({ kind: 'auth', code: 'key_too_strong', message: WOO_KEY_GAINED_RIGHTS })
+      await expect(make([probe({ status: 500, text: 'x' }), ...store()], { hosted: true }).connector.sync(conn, null)).rejects.toMatchObject({ kind: 'transient' })
+      const fine = make(store(), { hosted: true })
+      const first = await fine.connector.sync(conn, null)
+      expect(fine.calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+      if (first.hasMore) {
+        const later = make([writeKey, ...store()], { hosted: true })
+        await later.connector.sync(conn, first.cursor)
+        expect(later.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+      }
+      const self = make([writeKey, ...store()])
+      await self.connector.sync(conn, null)
+      expect(self.calls.filter((c) => c.method === 'POST')).toHaveLength(0)
     })
   })
 })

@@ -5,8 +5,10 @@
 // - "Sign in with Coinbase" (OAuth, scopes wallet:accounts:read, wallet:transactions:read, offline_access). Access
 //   tokens last an hour; each refresh returns a new refresh token, saved before anything else is read.
 // - A CDP secret API key with View permission only, for self-hosters (Coinbase gives OAuth apps to approved partners
-//   for now). The key's permissions are read from Coinbase at connect: one that can trade or transfer is refused.
-//   Hosted servers never take keys (Aggregate holds no credentials that can move money).
+//   for now). The key's permissions are read from Coinbase at connect and again at the start of every sync: one that
+//   can trade or transfer is refused, and one that gains those rights later is dropped (code 'key_too_strong': the
+//   server disconnects it and deletes the stored key). Hosted takes keys on the same terms (Yisrael, 2026-11-13: "limit
+//   to read only and offer everything"), so Aggregate never keeps a credential that can move money.
 //
 // A sync cycle: "accounts" (GET /v2/accounts pages and the public dollar rates; one account and snapshot per wallet
 // that holds something or did before; empty wallets for every listed asset are skipped), then "txns": each cash
@@ -41,7 +43,7 @@ export interface CoinbaseOptions {
   deps: ConnectorDeps
   /** Aggregate's Coinbase OAuth client. Without it, only CDP API keys (self-hosted). */
   oauth?: { clientId: string; clientSecret: string; redirectUri: string }
-  /** Hosted service: sign-in only, never a pasted key. */
+  /** Hosted service. Kept for the registry's call; keys are taken on the same read-only terms either way. */
   hosted?: boolean
   /** API base override (tests). */
   apiBase?: string
@@ -83,7 +85,9 @@ const OVERLAP_MS = 7 * DAY
 /** Safety stop for a list that never ends. */
 const MAX_PAGES = 200
 
-export const COINBASE_KEY_REFUSED_HOSTED = 'Aggregate connects to Coinbase with Coinbase sign-in only. An API key isn’t accepted here.'
+/** Every exchange key form says this (Lead, 2026-11-13). */
+export const READ_ONLY_KEYS_ONLY = 'Read-only keys only. Aggregate checks the key’s permissions and refuses any key that can trade, deposit or withdraw.'
+export const COINBASE_KEY_GAINED_RIGHTS = 'This Coinbase API key can now trade or move money, so Aggregate stopped, disconnected it and deleted its copy of the key. Your Coinbase data already in Aggregate stays. To keep syncing, create a key with only the View permission and connect again.'
 export const COINBASE_KEY_TOO_STRONG =
   'This Coinbase API key can trade or move money. Aggregate only reads: create a key with only the View permission and paste that one.'
 export const COINBASE_KEY_NO_VIEW = 'This Coinbase API key doesn’t have the View permission. Create a key with View (and nothing else) and paste that one.'
@@ -230,8 +234,15 @@ export function createCoinbaseConnector(opts: CoinbaseOptions): CoinbaseConnecto
 
   async function checkKey(sec: Extract<CoinbaseSecret, { kind: 'key' }>): Promise<void> {
     const perms = await client(sec).get<CoinbaseKeyPermissions>('/api/v3/brokerage/key_permissions')
-    if (perms.can_trade || perms.can_transfer) throw new ConnectorError('invalid_input', COINBASE_KEY_TOO_STRONG, { provider: PROVIDER, forUser: true })
-    if (perms.can_view === false) throw new ConnectorError('invalid_input', COINBASE_KEY_NO_VIEW, { provider: PROVIDER, forUser: true })
+    if (perms.can_trade !== false || perms.can_transfer !== false) throw new ConnectorError('invalid_input', COINBASE_KEY_TOO_STRONG, { provider: PROVIDER, forUser: true })
+    if (perms.can_view !== true) throw new ConnectorError('invalid_input', COINBASE_KEY_NO_VIEW, { provider: PROVIDER, forUser: true })
+  }
+
+  async function recheckKey(sec: Extract<CoinbaseSecret, { kind: 'key' }>): Promise<void> {
+    const perms = await client(sec).get<CoinbaseKeyPermissions>('/api/v3/brokerage/key_permissions')
+    if (perms.can_trade === true || perms.can_transfer === true) throw new ConnectorError('auth', COINBASE_KEY_GAINED_RIGHTS, { provider: PROVIDER, code: 'key_too_strong', forUser: true })
+    // Fails closed: an answer that doesn't say both are off stops this sync rather than reading on.
+    if (perms.can_trade !== false || perms.can_transfer !== false) throw new ConnectorError('transient', 'Aggregate couldn’t confirm the Coinbase key is still View-only, so this sync stopped. No totals were changed.', { provider: PROVIDER })
   }
 
   return {
@@ -244,7 +255,6 @@ export function createCoinbaseConnector(opts: CoinbaseOptions): CoinbaseConnecto
 
     async begin(ctx) {
       if (oauth) return { kind: 'oauth', url: oauth.authorizationUrl({ state: ctx.state }) }
-      if (opts.hosted) throw new ConnectorError('invalid_input', COINBASE_KEY_REFUSED_HOSTED, { provider: PROVIDER, forUser: true })
       return {
         kind: 'api_key',
         label: 'Coinbase API key (View only)',
@@ -255,7 +265,7 @@ export function createCoinbaseConnector(opts: CoinbaseOptions): CoinbaseConnecto
           'Create a Secret API key named “Aggregate”, with only the View permission.',
           'Copy the key name (or ID) and the private key it shows once, and paste both here.',
         ],
-        permissions: ['View only: wallets, balances and transactions. Aggregate can’t trade or move money.'],
+        permissions: [READ_ONLY_KEYS_ONLY, 'View only: wallets, balances and transactions. Aggregate can’t trade or move money.'],
         fields: [
           { name: 'keyName', label: 'API key name or ID' },
           { name: 'privateKey', label: 'Private key', secret: true, multiline: true },
@@ -276,7 +286,6 @@ export function createCoinbaseConnector(opts: CoinbaseOptions): CoinbaseConnecto
         if (!tokens.refreshToken) throw new ConnectorError('permanent', 'Coinbase did not return a refresh token (offline_access missing)', { provider: PROVIDER })
         secret = { kind: 'oauth', tokens }
       } else {
-        if (opts.hosted) throw new ConnectorError('invalid_input', COINBASE_KEY_REFUSED_HOSTED, { provider: PROVIDER, forUser: true })
         const name = (str(input.keyName) ?? str(input.apiKeyName))?.trim()
         const privateKey = str(input.privateKey)?.trim()
         if (!name || !privateKey) throw new ConnectorError('invalid_input', 'Paste the Coinbase API key name and its private key.', { provider: PROVIDER, forUser: true })
@@ -293,6 +302,8 @@ export function createCoinbaseConnector(opts: CoinbaseOptions): CoinbaseConnecto
       const { sec, renewed } = await fresh(conn)
       // Refresh tokens are single-use: keep the new pair before any read can fail and strand it.
       if (renewed) await deps.saveSecret?.(conn.id, renewed)
+      // A key's rights can change in Coinbase after it's connected: check them before every sync.
+      if (sec.kind === 'key') await recheckKey(sec)
       const s = codec.decode(cursor)
       const page = !s || s.stage === 'accounts' ? await accountsPage(conn, sec, s) : await txnsPage(conn, sec, s)
       return renewed ? { ...page, updatedSecret: renewed } : page

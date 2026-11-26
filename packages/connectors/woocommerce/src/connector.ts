@@ -96,6 +96,9 @@ function monthWindow(month: string) {
   return { after: `${addMonths(month, -1)}-${lastDay(addMonths(month, -1)).slice(8)}T23:59:59`, before: `${addMonths(month, 1)}-01T00:00:00` }
 }
 
+export const WOO_KEY_GAINED_RIGHTS =
+  'This WooCommerce key can now change your store, so Aggregate stopped, disconnected it and deleted its copy of the key. Your data stays. To keep syncing, make a new key with Permissions set to Read and connect again.'
+
 export function createWooCommerceConnector(opts: WooConnectorOptions, deps: ConnectorDeps): Connector & { begin(): Promise<ConnectBegin> } {
   const codec = cursorCodec<WooCursor>('woocommerce', 1, isCursor)
   const perPage = Math.min(PER_PAGE_MAX, Math.max(1, opts.perPage ?? PER_PAGE_MAX))
@@ -219,6 +222,12 @@ export function createWooCommerceConnector(opts: WooConnectorOptions, deps: Conn
       let s: WooCursor
       if (decoded?.month) s = decoded
       else {
+        // Hosted re-checks the key once per sync run (its first page): one that can now change the store is dropped.
+        if (opts.hosted) {
+          const access = await client.keyAccess()
+          if (access === 'write') throw new ConnectorError('auth', WOO_KEY_GAINED_RIGHTS, { provider: 'woocommerce', code: 'key_too_strong', forUser: true })
+          if (access !== 'read') throw new ConnectorError('transient', 'Aggregate couldn’t confirm the WooCommerce key is still Read only, so this sync stopped. No totals were changed.', { provider: 'woocommerce' })
+        }
         s = {
           month: addMonths(thisMonth, 1 - (decoded?.backfilled ? RECOMPUTE_MONTHS : BACKFILL_MONTHS)),
           until: thisMonth,

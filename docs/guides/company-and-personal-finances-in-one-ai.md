@@ -37,7 +37,7 @@ stores: your AI adds it up from your balances, holdings and loans, and it can sh
 - **Your home's value.** A mortgage shows what you owe, not what the house is worth. Any net worth answer leaves the home
   out unless you tell your AI a value to use in that chat.
 - **The value of your company.** Your stake has no price in Aggregate, so give your AI a figure if you want it counted.
-- **Most crypto.** Coinbase isn't on the hosted version yet, and other exchanges and wallets don't connect. See
+- **Most crypto.** Coinbase, Gemini, Kraken and Binance.US connect (Beta); other exchanges and wallet addresses don't yet. See
   [known limits](limits.md).
 - **Anything your bank doesn't report.** Loan terms appear as the bank last reported them, and missing fields are left out.
 

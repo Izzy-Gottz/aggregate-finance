@@ -6,9 +6,10 @@
 // Coupons are fetched once per page and cached for the page.
 
 import type { ConnectBegin, Connector, ConnectionRef, ConnectorDescription, ConnectorHealth, NormalizedEvent, SyncResult } from '@agfn/contracts'
-import { ConnectorError, cursorCodec, healthFromError, isConnectorError, isRecord, requireSecret, str, systemClock, type ConnectorDeps } from '@agfn/connector-sdk'
+import { ConnectorError, cursorCodec, healthFromError, isConnectorError, isRecord, consoleKeyCheckLog, requireSecret, str, systemClock, type ConnectorDeps, type KeyCheckLog } from '@agfn/connector-sdk'
 import { ChargebeeClient, SITE_RE } from './client.ts'
 import { mapSubscription, type CbCoupon } from './map.ts'
+import { probeChargebeeKey } from './probe.ts'
 import type { CbList, CbSubscription } from './types.ts'
 
 export interface ChargebeeSecret {
@@ -18,7 +19,19 @@ export interface ChargebeeSecret {
 
 export interface ChargebeeConnectorOptions {
   pageSize?: number
+  /**
+   * Hosted: a key is taken only once the probe (probe.ts) proves it read-only, at connect and again before every sync.
+   * One that can write is dropped (code key_too_strong); one the probe can't place is refused (fail closed).
+   */
+  requireReadOnlyProof?: boolean
+  /** Where each probe's outcome goes (statuses and codes only). Default: one console.info line. */
+  keyLog?: KeyCheckLog
 }
+
+export const CB_KEY_CAN_WRITE = 'This Chargebee key can change your site. Aggregate takes read-only keys only: in Chargebee choose Add API Key → Read-Only Key, and paste that one.'
+export const CB_KEY_CANNOT_READ = 'This Chargebee key can’t read subscriptions and invoices. Make a Read-Only Key with All (or Restricted with Transactional data and Product catalog) and paste that one.'
+export const CB_KEY_UNPROVEN = 'Aggregate couldn’t confirm this Chargebee key is read-only, so it won’t use it. Check the key is a Read-Only Key and try again.'
+export const CB_KEY_GAINED_RIGHTS = 'This Chargebee key can now change your site, so Aggregate stopped, disconnected it and deleted its copy of the key. Your data already in Aggregate stays. To keep syncing, connect a Read-Only Key.'
 
 // Re-read this many seconds before the newest updated_at seen, so a subscription whose change becomes visible just
 // after the cursor passed its second (replication lag, clock skew) isn't missed at the boundary. Upserts are idempotent.
@@ -93,7 +106,10 @@ export function createChargebeeConnector(opts: ChargebeeConnectorOptions, deps: 
           'Choose Add API Key → Read-Only Key → All, and name it “Aggregate”.',
           'Copy the key, and type your site name: the part before .chargebee.com.',
         ],
-        permissions: ['Read-only key (All). Aggregate reads subscriptions and coupons to work out MRR.'],
+        permissions: [
+          ...(opts.requireReadOnlyProof ? ['Read-only keys only. Aggregate checks the key’s permissions and refuses any key that can change your site.'] : []),
+          'Read-only key (All). Aggregate reads subscriptions and coupons to work out MRR.',
+        ],
         helpUrl: 'https://www.chargebee.com/docs/billing/2.0/site-configuration/api_keys',
         placeholder: '',
         fields: [
@@ -108,14 +124,29 @@ export function createChargebeeConnector(opts: ChargebeeConnectorOptions, deps: 
       if (!site) throw new ConnectorError('invalid_input', 'Type your Chargebee site name: the part before .chargebee.com.', { provider: 'chargebee' })
       const apiKey = str(input.apiKey)?.trim()
       if (!apiKey || apiKey.length < 10 || /\s/.test(apiKey)) throw new ConnectorError('invalid_input', 'Paste the read-only API key from Chargebee.', { provider: 'chargebee' })
-      await new ChargebeeClient(site, apiKey, deps).get('/subscriptions', { limit: 1 })
+      if (opts.requireReadOnlyProof) {
+        const { access, steps } = await probeChargebeeKey(site, apiKey, deps)
+        ;(opts.keyLog ?? consoleKeyCheckLog)({ provider: 'chargebee', at: 'connect', access, steps })
+        if (access === 'can_write') throw new ConnectorError('invalid_input', CB_KEY_CAN_WRITE, { provider: 'chargebee', forUser: true })
+        if (access === 'cannot_read') throw new ConnectorError('invalid_input', CB_KEY_CANNOT_READ, { provider: 'chargebee', forUser: true })
+        if (access !== 'read_only') throw new ConnectorError('invalid_input', CB_KEY_UNPROVEN, { provider: 'chargebee', forUser: true })
+      } else await new ChargebeeClient(site, apiKey, deps).get('/subscriptions', { limit: 1 })
       const secret: ChargebeeSecret = { site, apiKey }
       return { secret, config: { site, ...(site.endsWith('-test') ? { warnings: ['This is a Chargebee test site, so its numbers are test data.'] } : {}) } }
     },
 
     async sync(conn, cursor): Promise<SyncResult> {
-      const client = clientFor(conn)
       const s = codec.decode(cursor) ?? { offset: null, since: null, hwm: null, fallbacks: 0 }
+      // Re-checked once per sync run (its first page), not on every page.
+      if (opts.requireReadOnlyProof && !s.offset) {
+        const sec = requireSecret('chargebee', conn.secret, isSecret)
+        const { access, steps } = await probeChargebeeKey(sec.site, sec.apiKey, deps)
+        ;(opts.keyLog ?? consoleKeyCheckLog)({ provider: 'chargebee', at: 'sync', access, steps })
+        if (access === 'can_write') throw new ConnectorError('auth', CB_KEY_GAINED_RIGHTS, { provider: 'chargebee', code: 'key_too_strong', forUser: true })
+        if (access === 'cannot_read') throw new ConnectorError('auth', CB_KEY_CANNOT_READ, { provider: 'chargebee', forUser: true })
+        if (access !== 'read_only') throw new ConnectorError('transient', 'Aggregate couldn’t confirm the Chargebee key is still read-only, so this sync stopped. No totals were changed.', { provider: 'chargebee', forUser: true })
+      }
+      const client = clientFor(conn)
       const res = await client.get<CbList<{ subscription: CbSubscription }>>('/subscriptions', {
         limit: pageSize,
         include_deleted: 'true',

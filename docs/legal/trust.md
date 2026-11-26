@@ -21,6 +21,7 @@ We don't sell your data, show ads, or train AI models on it. Our server doesn't 
 ## Security controls
 
 - **Provider keys:** encrypted before they're stored, each with its own key (AES-256-GCM), wrapped by a master key kept outside the database.
+- **Exchange keys are read-only:** an exchange key that can trade, deposit or withdraw is refused, checked at connect and again before every sync; a key that gains those rights later is disconnected and deleted.
 - **Traffic:** HTTPS only.
 - **Sign-in:** passkeys or a one-time email link or code, Google or Apple. No passwords.
 - **Sensitive steps:** connecting an account, giving an AI access, and deleting all need a fresh check that it's you.
@@ -92,6 +93,7 @@ Services you connect, such as Stripe, QuickBooks and Mercury, receive the reques
 | Backups | 25 days, so deleted data is gone from backups within 30 days |
 | Addresses you invite | Only a keyed hash, for 30 days |
 | Server logs | 7 days (our host's log search keeps them that long) |
+| Amazon access log: when Aggregate called Amazon, which kind of call and whether it worked (no amounts or names) | 13 months, as Amazon requires, including after the workspace is deleted |
 
 We don't delete inactive workspaces automatically. If a workspace hasn't been used for 90 days, we email its owners. When you delete a workspace, its records and files go right away, and sign-in records go when you delete your account.
 

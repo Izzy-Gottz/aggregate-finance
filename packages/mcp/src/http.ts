@@ -173,7 +173,9 @@ export class AgfnHttp {
       {
         resource: this.opts.resourceUrl,
         ...(issuer ? { authorization_servers: [issuer] } : {}),
-        scopes_supported: [SCOPES.read, SCOPES.write],
+        // offline_access too: clients that request exactly these (Nango, others that discover scopes) otherwise get no
+        // refresh token and lose the connection when the one-hour access token expires.
+        scopes_supported: [SCOPES.read, SCOPES.write, 'offline_access'],
         bearer_methods_supported: ['header'],
         resource_name: 'Aggregate',
         resource_documentation: new URL('/v1/openapi.json', this.opts.resourceUrl).href,

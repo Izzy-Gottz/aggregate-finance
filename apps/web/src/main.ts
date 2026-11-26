@@ -32,6 +32,7 @@ function previewMock(m: MockApi): MockApi {
     ]
   }
   if (q.has('claim')) m.inviteClaim = { invitedEmail: 'dana@work.example' }
+  if (q.has('partner')) m.verifiedClient = { key: 'pulse', name: 'Pulse' }
   return m
 }
 const api: AgfnApi = AGFN_API === 'mock' || (AGFN_API === 'dev' && q.get('api') === 'mock')

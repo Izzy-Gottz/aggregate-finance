@@ -33,6 +33,10 @@ the customer's grant allows it. Aggregate has no AI model of its own.
    the link.
 5. When we stop using a vendor, remove our data and credentials from it, and mark the row as closed with a date.
 6. If a vendor reports a breach that affects us, follow `incident-response.md`.
+7. Once a year, before Amazon data flows and every 12 months after, run a risk check on every vendor or subcontractor
+   that stores or handles Amazon data (hosting, database, file storage, backups): their security report, the data
+   they hold, and whether their standards are at least as strict as ours. Amazon's Data Protection Policy §2.8 and
+   Acceptable Use Policy §4.7 require it. Record the date in the register.
 
 ## Vendor register (starting list)
 

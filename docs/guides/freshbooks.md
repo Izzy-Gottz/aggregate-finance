@@ -1,15 +1,16 @@
 ---
-description: How Aggregate will connect to FreshBooks: what it reads, how to connect and disconnect, and how totals are checked. Coming soon.
-updated: 2026-11-02
+description: How Aggregate connects to FreshBooks (Beta): what it reads, how to connect and disconnect, and how totals are checked.
+updated: 2026-11-13
 ---
 
 # FreshBooks and Aggregate
 
-**Short answer:** Aggregate will read your FreshBooks books, read-only, so you can ask your AI about them alongside your
+**Short answer:** Aggregate reads your FreshBooks books, read-only, so you can ask your AI about them alongside your
 banks, payments and payroll. It can't change anything in FreshBooks, and it can't move money.
 
-**Status:** Coming soon. The connection is built, but it hasn't run on a real FreshBooks account yet, so you can't connect
-FreshBooks today. This page describes how it's built, and may change once it's been tested.
+**Status:** Beta. You can connect FreshBooks on the hosted app. It's built to FreshBooks' documentation and is still
+being checked with real accounts, so if a number looks off, tell us at
+[support@aggregate.finance](mailto:support@aggregate.finance).
 
 ## What it reads
 
@@ -32,8 +33,9 @@ Aggregate doesn't read credit notes or other income.
 ## Connect
 
 1. Sign in to Aggregate at [app.aggregate.finance](https://app.aggregate.finance).
-2. Choose **Connect** next to FreshBooks.
-3. Sign in to FreshBooks on its own page and approve read access. Aggregate never sees your FreshBooks password.
+2. Open **Workspace → Connections → + Add a connection → FreshBooks** (marked Beta) and choose **Connect**.
+3. Sign in to FreshBooks on its own page and choose **Authorize** to approve read access. Aggregate never sees your
+   FreshBooks password.
 4. Aggregate brings in your books and keeps them up to date.
 5. [Connect your AI](../connect-your-ai.md) to Aggregate and ask about your numbers.
 
@@ -74,4 +76,4 @@ before anything changes.
 - [Known limits](limits.md)
 - [Security](/security)
 
-*Last checked 2026-11-02.*
+*Last checked 2026-11-13.*

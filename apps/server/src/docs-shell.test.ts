@@ -5,7 +5,7 @@ import { generateMasterKey, loadKeyRing } from '@agfn/security'
 import { boot } from './boot.ts'
 import { createApp } from './app.ts'
 import { loadConfig } from './config.ts'
-import { connectionsBody, DOCS_JS_PATH, ETSY_TRADEMARK_NOTICE, DOCS_NAV, DOCS_SEARCH_PATH, hostedConnections } from './docs-shell.ts'
+import { connectionsBody, DOCS_JS_PATH, ETSY_TRADEMARK_NOTICE, DOCS_NAV, DOCS_SEARCH_PATH, hostedConnections, loadDocsIcons } from './docs-shell.ts'
 import { renderMarkdown } from './legal.ts'
 
 const md = readFileSync(new URL('../../../docs/connectors.md', import.meta.url), 'utf8')
@@ -24,8 +24,8 @@ async function withApp(run: (app: ReturnType<typeof createApp>) => Promise<void>
 describe('the connections page', () => {
   const names = hostedConnections(md).flatMap((s) => s.rows.map((r) => r.name))
 
-  it('lists exactly the 17 hosted connections the homepage counts, never Xero', () => {
-    expect(names).toHaveLength(17)
+  it('lists exactly the 26 hosted connections the homepage counts, never Xero', () => {
+    expect(names).toHaveLength(26)
     expect(names).not.toContain('Xero')
     expect(names).toEqual(expect.arrayContaining(['Plaid', 'Stripe', 'QuickBooks Online', 'Wefunder', 'Google Play']))
   })
@@ -37,6 +37,19 @@ describe('the connections page', () => {
     expect(html).toContain('>S</span><b>Stripe</b>')
     expect(html).toContain('Logos belong to their owners')
     expect(html).not.toMatch(/Xero/)
+  })
+
+  it('logos only for brands whose terms allow one (2026-11-25 list); letters for the rest; Zoho’s notice', () => {
+    // The web source folder stands in for the build's (build.mjs copies ui/brand to dist/brand).
+    const icons = loadDocsIcons(new URL('../../web/src/ui', import.meta.url).pathname)
+    const shown = ['Plaid', 'Mercury', 'SimpleFIN Bridge', 'Ramp', 'Shopify', 'Square', 'Deel', 'Wefunder', 'Chargebee', 'Gemini', 'Zoho Books']
+    for (const n of shown) expect(icons[n], n).toMatch(/^data:image\//)
+    const html = connectionsBody(md, renderMarkdown, icons)
+    for (const n of ['Wefunder', 'Chargebee', 'Gemini', 'Zoho Books']) if (names.includes(n)) expect(html, n).toContain(`<img src="${icons[n]}" alt=""></span><b>${n}</b>`)
+    // Terms forbid a logo or need a written OK: these keep a letter.
+    for (const n of ['QuickBooks Online', 'WooCommerce', 'FreshBooks', 'Coinbase', 'Kraken', 'Binance.US', 'Brex', 'Wise', 'Gumroad', 'Paddle', 'Polar', 'App Store', 'Google Play', 'Amazon', 'BILL', 'Stripe'])
+      if (names.includes(n)) expect(html, n).toContain(`aria-hidden="true">${n[0]}</span><b>${n}</b>`)
+    expect(html).toContain('Zoho and Zoho Books are trademarks of Zoho Corporation Private Limited and/or its affiliates.')
   })
 
   it('puts the Stripe Partner badge under the list, and Stripe keeps its letter tile', () => {
@@ -74,6 +87,59 @@ describe('the Etsy page (/docs/etsy)', () => {
       expect(text).not.toMatch(/aggregat(or|ion)/i)
       // Found by docs search (it isn't on the hosted connections list while Etsy isn't offered).
       expect(JSON.stringify(await (await app.request(`${BASE}${DOCS_SEARCH_PATH}`)).json())).toContain('/docs/etsy')
+    })
+  })
+})
+
+describe('the Etsy data-use page (/docs/etsy-data-use, unlisted)', () => {
+  it('is served for a direct link, noindex, and says what it reads and never reads', async () => {
+    await withApp(async (app) => {
+      const r = await app.request(`${BASE}/docs/etsy-data-use`)
+      expect(r.status).toBe(200)
+      expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+      const html = await r.text()
+      expect(html).toContain('<meta name="robots" content="noindex, nofollow">')
+      const text = html.replace(/<[^>]+>/g, ' ').replace(/&#39;|&rsquo;|’/g, "'").replace(/\s+/g, ' ')
+      expect(text).toContain(ETSY_TRADEMARK_NOTICE)
+      expect(text).toContain('transactions_r')
+      expect(text).toContain('shops_r')
+      expect(text).toContain("buyer_email doesn't appear anywhere in the Etsy connection's code")
+      expect(text).toContain('row-level security')
+      expect(text).toContain('more than 24 hours')
+      expect(text).toContain('Shop Manager → Apps')
+      expect(text).not.toMatch(/aggregat(or|ion)/i)
+    })
+  })
+
+  it('is in no list: not the docs search, the sitemap, llms.txt or the nav', async () => {
+    await withApp(async (app) => {
+      expect(JSON.stringify(await (await app.request(`${BASE}${DOCS_SEARCH_PATH}`)).json())).not.toContain('etsy-data-use')
+      for (const p of ['/sitemap.xml', '/llms.txt', '/docs', '/docs/etsy', '/docs/connectors']) {
+        const r = await app.request(`${BASE}${p}`)
+        if (r.status === 200) expect(await r.text(), p).not.toContain('etsy-data-use')
+      }
+    })
+  })
+})
+
+describe('an unlisted guide (/docs/guides/connect-copilot-studio, waiting on a real test)', () => {
+  it('is served for a direct link, noindex, and is in no list: not search, the sitemap, llms.txt, the guides index or the nav', async () => {
+    await withApp(async (app) => {
+      const r = await app.request(`${BASE}/docs/guides/connect-copilot-studio`)
+      expect(r.status).toBe(200)
+      expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+      const html = await r.text()
+      expect(html).toContain('<meta name="robots" content="noindex, nofollow">')
+      expect(html).toContain('https://app.aggregate.finance/mcp')
+      expect(JSON.stringify(await (await app.request(`${BASE}${DOCS_SEARCH_PATH}`)).json())).not.toContain('copilot-studio')
+      for (const p of ['/sitemap.xml', '/llms.txt', '/docs', '/docs/guides', '/docs/guides/connect-claude', '/docs/connect-your-ai']) {
+        const res = await app.request(`${BASE}${p}`)
+        if (res.status === 200) expect(await res.text(), p).not.toContain('copilot-studio')
+      }
+      // A listed guide keeps no noindex.
+      const listed = await app.request(`${BASE}/docs/guides/connect-claude`)
+      expect(listed.headers.get('x-robots-tag')).toBeNull()
+      expect(await listed.text()).not.toContain('noindex')
     })
   })
 })

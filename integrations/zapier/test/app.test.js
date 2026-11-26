@@ -12,6 +12,23 @@ test('the app definition passes Zapier\'s schema', () => {
   assert.deepEqual(validateApp(compileApp(App)).map((e) => e.stack), [])
 })
 
+const { baseUrl, connectionLabel } = require('../lib')
+
+test('the server address is https only (or this machine), and just an address', () => {
+  const at = (base_url) => baseUrl({ authData: { base_url } })
+  assert.equal(at(undefined), 'https://app.aggregate.finance')
+  assert.equal(at('https://books.example.com/'), 'https://books.example.com')
+  assert.equal(at('http://127.0.0.1:8787'), 'http://127.0.0.1:8787')
+  assert.throws(() => at('http://books.example.com'), /must start with https/)
+  assert.throws(() => at('https://user:pw@books.example.com'), /just the address/)
+  assert.throws(() => at('not a url'), /isn't a web address/)
+})
+
+test('the connection label names the person and companies, never the key', () => {
+  assert.equal(connectionLabel({ acting_for: 'Alex Morgan', connection: 'Zapier', companies: [{ name: 'Northwind Labs' }, { name: 'Personal' }] }), 'Alex Morgan · Northwind Labs, Personal')
+  assert.ok(connectionLabel({ acting_for: 'A', companies: Array.from({ length: 20 }, (_, i) => ({ name: `Company number ${i}` })) }).length <= 80)
+})
+
 const key = process.env.AGFN_ZAPIER_TEST_KEY
 const live = { skip: !key && 'set AGFN_ZAPIER_TEST_KEY to run against a server' }
 const bundle = (inputData = {}) => ({ authData: { api_key: key, base_url: process.env.AGFN_ZAPIER_TEST_URL || 'http://127.0.0.1:8787' }, inputData })
@@ -21,6 +38,7 @@ const appTester = createAppTester(App)
 test('auth test returns whoami with a connection label', live, async () => {
   const me = await appTester(App.authentication.test, bundle())
   assert.ok(me.connection)
+  assert.ok(me.label && !me.label.includes(key))
   assert.ok(Array.isArray(me.companies))
 })
 

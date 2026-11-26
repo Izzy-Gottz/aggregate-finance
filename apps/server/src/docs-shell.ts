@@ -337,6 +337,10 @@ const BRAND_FILES: Record<string, [file: string, type: string]> = {
   Shopify: ['shopify/shopify-bag-monotone-black.svg', 'image/svg+xml'],
   Square: ['square/square-icon.png', 'image/png'],
   Deel: ['deel/deel-icon.png', 'image/png'],
+  Wefunder: ['wefunder/wefunder-icon.png', 'image/png'],
+  Chargebee: ['chargebee/chargebee-icon.png', 'image/png'],
+  Gemini: ['gemini/gemini-icon.png', 'image/png'],
+  'Zoho Books': ['zoho-books/zoho-books-icon.png', 'image/png'],
   [STRIPE_PARTNER]: ['stripe/stripe-partner-badge-black.png', 'image/png'],
 }
 
@@ -361,6 +365,14 @@ const GUIDE_OF: Record<string, string> = {
   Square: 'connect-square-to-claude',
   'QuickBooks Online': 'connect-quickbooks-to-claude',
   Deel: 'connect-deel-to-claude',
+  Chargebee: 'chargebee',
+  WooCommerce: 'woocommerce',
+  Coinbase: 'coinbase',
+  Gemini: 'gemini',
+  Kraken: 'kraken',
+  'Binance.US': 'binanceus',
+  Amazon: 'amazon',
+  'Zoho Books': 'zoho-books',
 }
 /** Rows of connectors.md that are features of Aggregate, not hosted connections. */
 const NOT_A_CONNECTION = new Set(['Any payroll provider', 'Cap table'])
@@ -405,7 +417,7 @@ ${sections.map((s) => `<section class="dcat" data-cat="${esc(s.name)}"><h2>${esc
 ${institutions}
 ${render(rest)}
 <p>Running your own server? <a href="${SELF_HOSTING}">Self-hosting adds PayPal, Lemon Squeezy, Expensify and more.</a></p>
-<p class="dfine">Logos belong to their owners and are shown only to identify services you can connect. No endorsement implied. Brands whose terms need written permission show a letter instead.</p>`
+<p class="dfine">Logos belong to their owners and are shown only to identify services you can connect. No endorsement implied. Brands whose terms need written permission show a letter instead. Zoho and Zoho Books are trademarks of Zoho Corporation Private Limited and/or its affiliates.</p>`
 }
 
 /** Etsy's API Terms require this notice, word for word, wherever the app shows Etsy. */

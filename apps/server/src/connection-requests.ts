@@ -22,11 +22,8 @@ export const REQUESTABLE: ReadonlyArray<{ key: string; name: string }> = [
   { key: 'hospitable', name: 'Hospitable' },
   { key: 'paypal', name: 'PayPal' },
   { key: 'lemonsqueezy', name: 'Lemon Squeezy' },
-  { key: 'chargebee', name: 'Chargebee' },
   { key: 'patreon', name: 'Patreon' },
-  { key: 'woocommerce', name: 'WooCommerce' },
   { key: 'bigcommerce', name: 'BigCommerce' },
-  { key: 'amazon', name: 'Amazon' },
   { key: 'lightspeed', name: 'Lightspeed Retail' },
   { key: 'mollie', name: 'Mollie' },
   { key: 'whop', name: 'Whop' },
@@ -43,7 +40,6 @@ export const REQUESTABLE: ReadonlyArray<{ key: string; name: string }> = [
   { key: 'justworks', name: 'Justworks' },
   { key: 'rippling', name: 'Rippling' },
   { key: 'carta', name: 'Carta' },
-  { key: 'coinbase', name: 'Coinbase' },
 ]
 
 export const isRequestable = (key: string): boolean => REQUESTABLE.some((a) => a.key === key)

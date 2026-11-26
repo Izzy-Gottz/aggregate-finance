@@ -97,7 +97,16 @@ kill_timeout = "30s"
   AGFN_PUBLIC_DEMO_MAX_INFLIGHT = "4"
   AGFN_PUBLIC_DEMO_PER_MIN = "1200"
   # Finch hidden until production Finch keys exist (same as fly.prelaunch.toml).
-  AGFN_HIDE_CONNECTORS = "finch"
+  AGFN_HIDE_CONNECTORS = "finch,deel"
+  # Beta wave (same as fly.prelaunch.toml).
+  AGFN_OFFER_KRAKEN = "1"
+  AGFN_OFFER_GEMINI = "1"
+  AGFN_OFFER_COINBASE = "1"
+  AGFN_OFFER_WOOCOMMERCE = "1"
+  AGFN_OFFER_CHARGEBEE = "1"
+  AGFN_OFFER_BINANCEUS = "1"
+  AGFN_OFFER_AMAZON = "1"
+  AGFN_OFFER_ZOHOBOOKS = "1"
   # OpenAI app submission domain check: set with `fly secrets set AGFN_OPENAI_APPS_CHALLENGE=<token from the portal>`
   # (served at /.well-known/openai-apps-challenge; unset = 404). Launch packet §5.
 

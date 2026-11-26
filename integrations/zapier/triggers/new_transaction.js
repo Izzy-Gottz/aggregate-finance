@@ -6,7 +6,7 @@ const perform = async (z, bundle) => {
   return (data.transactions || []).map((t) => ({
     ...t,
     counterparty: text(t.counterparty),
-    amount_value: t.amount ? t.amount.amount : null,
+    amount_value: t.amount ? Number(t.amount.amount) : null,
     currency: t.amount ? t.amount.currency : null,
     amount: money(t.amount),
   }))
@@ -30,7 +30,7 @@ module.exports = {
       id: '01M4R3JZQCKT0R5P5HVCJSQVZ7',
       date: '2026-10-12',
       amount: '168.27 USD',
-      amount_value: '168.27',
+      amount_value: 168.27,
       currency: 'USD',
       company: 'Harbor Coffee',
       counterparty: null,

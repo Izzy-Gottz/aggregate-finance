@@ -75,6 +75,7 @@ export interface Routes {
   /** Better Auth: an OAuth client's public info (for the consent page's name). */
   'GET /api/auth/oauth2/public-client': { body: { client_id: string }; res: { client_name?: string } }
   /** Creates the grant from the control sentence; then the client calls /api/auth/oauth2/continue. */
+  'POST /api/ai/verified-client': { body: { oauthQuery: string }; res: { verified: { key: string; name: string } | null } }
   'POST /api/ai/consent': { body: { clientId: string; clientName?: string; shape: GrantShape; disclosureVersion: string; oauthQuery: string }; res: { grantId: string; next: string } }
   /** Better Auth: resume the OAuth authorize request after consent. */
   'POST /api/auth/oauth2/continue': { body: { postLogin: true; oauth_query: string }; res: { url?: string; redirect?: boolean; redirectURI?: string } }
@@ -195,7 +196,7 @@ export const ROUTES = [
   'GET /api/auth/passkey/generate-authenticate-options', 'POST /api/auth/passkey/verify-authentication',
   'GET /api/auth/passkey/generate-register-options', 'POST /api/auth/passkey/verify-registration', 'POST /api/auth/passkey/delete-passkey',
   'POST /api/auth/sign-out',
-  'GET /api/auth/oauth2/public-client', 'POST /api/ai/consent', 'POST /api/auth/oauth2/continue', 'POST /api/auth/oauth2/consent', 'POST /api/workspaces', 'POST /api/demo', 'DELETE /api/demo', 'DELETE /api/workspace', 'GET /api/workspace/delete-preview', 'DELETE /api/me', 'GET /api/sign-in-methods', 'POST /api/review-access/code', 'GET /api/invites/:id', 'POST /api/invites/:id/accept',
+  'GET /api/auth/oauth2/public-client', 'POST /api/ai/verified-client', 'POST /api/ai/consent', 'POST /api/auth/oauth2/continue', 'POST /api/auth/oauth2/consent', 'POST /api/workspaces', 'POST /api/demo', 'DELETE /api/demo', 'DELETE /api/workspace', 'GET /api/workspace/delete-preview', 'DELETE /api/me', 'GET /api/sign-in-methods', 'POST /api/review-access/code', 'GET /api/invites/:id', 'POST /api/invites/:id/accept',
   'GET /api/workspace', 'GET /api/entities/:id', 'GET /api/entities/:id/transactions', 'POST /api/entities', 'DELETE /api/entities/:id',
   'GET /api/connectors', 'GET /api/connection-requests', 'POST /api/connection-requests', 'POST /api/connectors/:key/start', 'POST /api/connectors/:key/finish', 'POST /api/accounts/assign', 'POST /api/accounts/dismiss-duplicate', 'POST /api/accounts/mark-duplicate',
   'GET /api/connections/:id', 'GET /api/connections/:id/shared', 'POST /api/connections/:id/shared', 'POST /api/connections/:id/company', 'POST /api/connections/:id/reconnect', 'POST /api/connections/:id/reconnect/finish', 'POST /api/connectors/plaid/link-event', 'POST /api/connections/:id/refresh-balance', 'POST /api/connections/:id/sync', 'POST /api/connections/:id/disconnect',
@@ -403,13 +404,16 @@ export class HttpApi implements AgfnApi {
 
   // ----- consent -----
   /** No server call: defaults come from the workspace (review mode, companies) and the requested scope. */
-  async consentInfo(p: { clientId: string; clientName?: string; scope: string }): Promise<ConsentInfo> {
-    const [ws, pub] = await Promise.all([
+  async consentInfo(p: { clientId: string; clientName?: string; scope: string; oauthQuery?: string }): Promise<ConsentInfo> {
+    const [ws, pub, partner] = await Promise.all([
       this.workspace(),
       p.clientName ? Promise.resolve({ client_name: p.clientName }) : this.call('GET /api/auth/oauth2/public-client', {}, { client_id: p.clientId }).catch(() => ({ client_name: undefined })),
+      // A verified partner (by where the signed request returns); any failure just leaves the name unverified.
+      p.oauthQuery ? this.call('POST /api/ai/verified-client', {}, { oauthQuery: p.oauthQuery }).then((r) => r.verified, () => null) : Promise.resolve(null),
     ])
     return {
-      clientName: shownClientName(p.clientId, pub.client_name),
+      clientName: partner ? partner.name : shownClientName(p.clientId, pub.client_name),
+      ...(partner ? { verified: partner } : {}),
       shape: {
         entityIds: 'all',
         // Everything a company has, so its AI can answer about documents, payroll and the cap table too, plus the

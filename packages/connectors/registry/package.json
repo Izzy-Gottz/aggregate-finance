@@ -49,6 +49,7 @@
     "@agfn/connector-quickbooks": "0.0.0",
     "@agfn/connector-xero": "0.0.0",
     "@agfn/connector-freshbooks": "0.0.0",
+    "@agfn/connector-zohobooks": "0.0.0",
     "@agfn/connector-carta": "0.0.0",
     "@agfn/connector-wefunder": "0.0.0",
     "@agfn/connector-finch": "0.0.0",
@@ -58,6 +59,9 @@
     "@agfn/connector-billcom": "0.0.0",
     "@agfn/connector-rippling": "0.0.0",
     "@agfn/connector-coinbase": "0.0.0",
+    "@agfn/connector-binanceus": "0.0.0",
+    "@agfn/connector-gemini": "0.0.0",
+    "@agfn/connector-kraken": "0.0.0",
     "@agfn/connector-expensify": "0.0.0"
   }
 }

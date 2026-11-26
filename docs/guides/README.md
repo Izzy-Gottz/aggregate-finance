@@ -52,7 +52,10 @@ Agent and assistant apps that take a pasted MCP link:
 Every other combination works the same way: connect the source in Aggregate, then follow the assistant's steps in
 [Connect your AI to Aggregate](../connect-your-ai.md).
 
-Substack, Ko-fi, Beehiiv, Kraken, Gemini, Robinhood, Interactive Brokers, Fundrise, Gusto, ADP and Paychex come in
+Beta connections, with what each reads and how to connect it: [FreshBooks](freshbooks.md), [Zoho Books](zoho-books.md), [Amazon](amazon.md), [Chargebee](chargebee.md),
+[WooCommerce](woocommerce.md), [Coinbase](coinbase.md), [Gemini](gemini.md), [Kraken](kraken.md) and [Binance.US](binanceus.md).
+
+Substack, Ko-fi, Beehiiv, Robinhood, Interactive Brokers, Fundrise, Gusto, ADP and Paychex come in
 [through another connection](sources-through-another-connection.md).
 
 ## Bring your data

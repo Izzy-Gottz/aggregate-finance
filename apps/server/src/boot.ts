@@ -11,7 +11,7 @@ import { connect, ensureAppRole, migrateToLatest, newId, JobQueue, bootRls, perf
 import { loadKeyRing, type KeyRing } from '@agfn/security'
 import { createAuth, createPendingGrants, createPermissions, createReauth, migrateAuth, type AuthConfig, type Mailer } from '@agfn/auth'
 import { ConnectorRegistry, SyncEngine, SYNC_JOB, applyPendingReassignments, type ConnectorFactory } from '@agfn/sync'
-import { eraseRevoked } from './retire.ts'
+import { dropWriteCapableKey, eraseRevoked } from './retire.ts'
 import { hostedConfigProblems, releaseOf, type ServerConfig } from './config.ts'
 import type { McpModule, Services } from './services.ts'
 import { consoleMailer, mailFromProblem, smtpMailer, withMailAllowList, withTestAddressesLogged } from './mailer.ts'
@@ -25,7 +25,9 @@ import { admitDemoFillsNow, startDemoWorkspace, topUpDemoPool } from './demo-sta
 import { PublicDemo, resyncConnections } from './public-demo.ts'
 import { publicDemoGrantShape } from '@agfn/mcp'
 import { purgeRawPayloads, revokeUnboundOauthGrants, sendInactivityNotices } from './retention.ts'
+import { amazonAuditSink, pruneAmazonAudit, type AmazonAuditSink } from './amazon-audit.ts'
 import { createBackup, type BackupTarget } from './backup.ts'
+import { METRICS_PUSH_EVERY_MS, METRICS_PUSH_JOB, pushMetrics } from './metrics-push.ts'
 import { createDocuments, type Documents } from './documents.ts'
 import { createAlerter } from './alerts.ts'
 import { createNotifier, type DigestSource } from './notify.ts'
@@ -61,7 +63,7 @@ export interface BootOptions {
   keys?: KeyRing
   mailer?: Mailer
   /** Connector factories, or a function that builds them once platform services (the upload queue) exist. */
-  connectors?: ConnectorFactory[] | ((ctx: { fileSource: Documents['fileSource'] }) => ConnectorFactory[])
+  connectors?: ConnectorFactory[] | ((ctx: { fileSource: Documents['fileSource']; amazonAudit: AmazonAuditSink }) => ConnectorFactory[])
   /** staleAfterHours: each installed connector's cap on data age, from its description (read when asked). */
   ledger?: (db: DbHandle<CoreTables>, config: Pick<ServerConfig, 'setAsides'> & { staleAfterHours?: (connectorKey: string) => number | undefined }) => Ledger
   mcp?: (s: Omit<Services, 'mcp'>) => McpModule
@@ -323,7 +325,7 @@ export async function boot(opts: BootOptions): Promise<Booted> {
   const backupTarget: BackupTarget | undefined = opts.backupTarget ?? (backupS3 ? new S3FileStore(backupS3) : undefined)
   const fileStore: FileStore = opts.fileStore ?? (s3 ? new S3FileStore(s3) : new LocalFileStore(join(config.dataDir, 'files')))
   const documents = createDocuments({ db: handle.db, store: fileStore, keys, sync })
-  const factories = typeof opts.connectors === 'function' ? opts.connectors({ fileSource: documents.fileSource }) : (opts.connectors ?? [])
+  const factories = typeof opts.connectors === 'function' ? opts.connectors({ fileSource: documents.fileSource, amazonAudit: amazonAuditSink(handle.db, (m, f) => alert('error', m, f)) }) : (opts.connectors ?? [])
   for (const f of factories) registry.register(f, { raw: { put: async () => '' } })
 
   const base = {
@@ -353,6 +355,8 @@ export async function boot(opts: BootOptions): Promise<Booted> {
   syncDeps.afterFailure.push(async (ws, connectionId, error) => {
     const e = error as { kind?: unknown; code?: unknown } | null
     if (e && e.kind === 'auth' && e.code === 'revoked') await withWorkspace(ws, () => eraseRevoked(services, ws, connectionId))
+    // A pasted key that gained rights to trade or move money: never kept (retire.ts dropWriteCapableKey).
+    if (e && e.kind === 'auth' && e.code === 'key_too_strong') await withWorkspace(ws, () => dropWriteCapableKey(services, ws, connectionId))
   })
   // After every other hook (the demo's ready check is registered by the module above): a finished fill frees its slot,
   // so the next demo in line starts now rather than at the watchdog's next minute.
@@ -404,6 +408,13 @@ export async function boot(opts: BootOptions): Promise<Booted> {
     if (last?.planted_at.slice(0, 10) === new Date().toISOString().slice(0, 10)) return
     const r = await resetChallenge({ db: handle.db, buildDemo: async (personId) => (await startDemoWorkspace(services, personId)).workspaceId, cleanup: (ids) => deleteIfMemberless(orphanDeps, ids) })
     console.warn('[agfn] challenge reset', r)
+  }
+  // The views exist on Postgres only (migration 0900). A half-set pair is said once, not silently ignored.
+  const pushTo = handle.kind === 'postgres' ? config.metricsPush : undefined
+  {
+    const e = opts.env ?? process.env
+    if (!config.metricsPush && (e.AGFN_METRICS_PUSH_URL?.trim() || e.AGFN_METRICS_PUSH_TOKEN?.trim()))
+      console.warn('[agfn] metrics push is off: AGFN_METRICS_PUSH_URL (https) and AGFN_METRICS_PUSH_TOKEN are both needed')
   }
   let worker: Worker | undefined
   if (config.runWorker) {
@@ -460,6 +471,8 @@ export async function boot(opts: BootOptions): Promise<Booted> {
           const orphans = await revokeUnboundOauthGrants(handle.db)
           if (orphans) console.warn('[agfn] retention: never-connected AI grants revoked', { count: orphans })
           await pruneFriendInvites(handle.db)
+          const audit = await pruneAmazonAudit(handle.db)
+          if (audit) console.warn('[agfn] retention: Amazon access log rows past 13 months pruned', { rows: audit })
           await deleteMemberlessWorkspaces(orphanDeps)
           const idle = await sendInactivityNotices({ db: handle.db, mailer, baseUrl: config.baseUrl })
           if (idle.notified) console.warn('[agfn] retention: 90-day inactivity notices sent', { workspaces: idle.notified })
@@ -504,8 +517,17 @@ export async function boot(opts: BootOptions): Promise<Booted> {
         'exports.prune': async () => {
           await pruneExpiredExports(handle.db, fileStore)
         },
+        // The founder's dashboard funnel, pushed out (metrics-push.ts): counts only, so nothing outside reads the database.
+        ...(pushTo
+          ? {
+              [METRICS_PUSH_JOB]: async () => {
+                const r = await pushMetrics({ db: handle.db, url: pushTo.url, token: pushTo.token })
+                console.warn('[agfn] metrics pushed', r)
+              },
+            }
+          : {}),
       }),
-      every: { 'demo.watchdog': 60_000, 'sync.all': config.syncEveryMs, 'jobs.prune': 86400_000, 'exports.prune': 3600_000, 'notify.tick': 3600_000, 'usage.rollup': 86400_000, 'retention.purge': 86400_000, ...(config.reviewerLinks ? { 'reviewer.reseed': 86400_000 } : {}), ...(config.challenge ? { 'challenge.tick': 3600_000 } : {}), ...(services.publicDemo ? { 'publicdemo.tick': 3600_000 } : {}) },
+      every: { 'demo.watchdog': 60_000, 'sync.all': config.syncEveryMs, 'jobs.prune': 86400_000, 'exports.prune': 3600_000, 'notify.tick': 3600_000, 'usage.rollup': 86400_000, 'retention.purge': 86400_000, ...(config.reviewerLinks ? { 'reviewer.reseed': 86400_000 } : {}), ...(config.challenge ? { 'challenge.tick': 3600_000 } : {}), ...(services.publicDemo ? { 'publicdemo.tick': 3600_000 } : {}), ...(pushTo ? { [METRICS_PUSH_JOB]: METRICS_PUSH_EVERY_MS } : {}) },
       // The nightly backup at a quiet hour for the US (07:00Z is 3 am Eastern), from the clock, not the last run.
       ...(backupTarget ? { dailyAtUtc: { 'backup.nightly': BACKUP_AT_UTC_MINUTES } } : {}),
       onError: (job, err) => alert('error', 'job failed', { job: job.kind, error: err instanceof Error ? err.message : String(err) }),

@@ -162,6 +162,31 @@ describe('Mercury’s required wording', () => {
     expect(screen.getByRole('link', { name: 'mercury.com ↗' }).getAttribute('href')).toBe('https://mercury.com')
   })
 
+  it('no referral link unless the server sends one', async () => {
+    const api = new MockApi()
+    oneCompany(api)
+    location.hash = '#/?d=connect:mercury'
+    render(html`<${Root} api=${api} />`)
+    await screen.findByRole('heading', { name: 'Connect Mercury' })
+    expect(screen.queryByRole('link', { name: /Open an account/ })).toBeNull()
+    expect(screen.queryByText(/referral fee/)).toBeNull()
+  })
+
+  it('with a referral URL: a sponsored new-tab link, the fee disclosure beside it, and Mercury’s wording kept', async () => {
+    const api = new MockApi()
+    oneCompany(api)
+    const real = api.connectors.bind(api)
+    api.connectors = async () => (await real()).map((c) => (c.key === 'mercury' ? { ...c, referralUrl: 'https://mercury.com/r/aggregate-finance' } : c))
+    location.hash = '#/?d=connect:mercury'
+    render(html`<${Root} api=${api} />`)
+    const a = await screen.findByRole('link', { name: 'Don’t have Mercury? Open an account ↗' })
+    expect(a.getAttribute('href')).toBe('https://mercury.com/r/aggregate-finance')
+    expect(a.getAttribute('target')).toBe('_blank')
+    expect(a.getAttribute('rel')).toBe('noopener sponsored')
+    expect(a.closest('p')?.textContent).toContain('Aggregate may receive a referral fee from Mercury if you open an account.')
+    expect(screen.getByText(/Powered by Mercury\. Mercury is a fintech company, not an FDIC-insured bank\./)).toBeTruthy()
+  })
+
   it('a Mercury connection in the list carries Mercury’s mark, not a letter (its design review)', async () => {
     const api = new MockApi()
     oneCompany(api)

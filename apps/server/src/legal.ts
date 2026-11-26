@@ -15,6 +15,8 @@ export interface LegalPage {
   description?: string
   md?: string
   updated?: string
+  /** A guide with `unlisted: true` in its front matter: served for a direct link only, noindex, in no list. */
+  unlisted?: boolean
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;')
@@ -292,6 +294,32 @@ export const PUBLIC_DOCS = {
   etsy: { file: 'connectors/etsy.md', title: 'Etsy: what Aggregate reads and how it’s kept' },
 } as const
 
+/**
+ * Docs served at /docs/<name> but kept out of every list: not in the nav, the sitemap, llms.txt or the docs home, and
+ * marked noindex. For a page a partner's reviewer is sent to directly (Etsy's data-use page, #28407714), until it's read
+ * and listed.
+ */
+export const HIDDEN_DOCS = {
+  'etsy-data-use': { file: 'connectors/etsy-data-use.md', title: 'How Aggregate uses Etsy data' },
+} as const
+
+export const NOINDEX_META = '<meta name="robots" content="noindex, nofollow">'
+
+export function loadHiddenDocs(dir: URL = new URL('../../../docs/', import.meta.url), fonts: LegalFonts = {}): Record<keyof typeof HIDDEN_DOCS, LegalPage> {
+  const out = {} as Record<keyof typeof HIDDEN_DOCS, LegalPage>
+  for (const [slug, d] of Object.entries(HIDDEN_DOCS) as Array<[keyof typeof HIDDEN_DOCS, (typeof HIDDEN_DOCS)[keyof typeof HIDDEN_DOCS]]>) {
+    let body: string
+    try {
+      body = readFileSync(new URL(d.file, dir), 'utf8')
+    } catch {
+      body = `# ${d.title}\n\nNot published yet.\n`
+    }
+    const page = renderDoc(`---\ntitle: ${d.title}\nstatus: final\n---\n\n${publicDocLinks(body)}`, fonts, `/docs/${slug}`)
+    out[slug] = { ...page, html: page.html.replace('<meta charset="utf-8">', `<meta charset="utf-8">${NOINDEX_META}`) }
+  }
+  return out
+}
+
 /** The page of a doc beside the public docs (docs/<name>.md) if this server serves it, otherwise null. */
 function publicDocPath(name: string): string | null {
   return name in PUBLIC_DOCS ? `/docs/${name}` : null
@@ -378,7 +406,9 @@ export function loadGuides(dir: URL = new URL('../../../docs/guides/', import.me
     const checked = meta.updated ?? /Last checked (\d{4}-\d{2}-\d{2})/.exec(body)?.[1]
     const front = [`title: ${title}`, 'status: final', ...(meta.description ? [`description: ${meta.description}`] : []), ...(checked ? [`updated: ${checked}`] : [])]
     const ld = slug === 'faq' ? faqLd(body) : undefined
-    out.set(slug, renderDoc(`---\n${front.join('\n')}\n---\n\n${guideLinks(body)}`, fonts, slug ? `/docs/guides/${slug}` : '/docs/guides', ld ? { ld } : {}))
+    const page = renderDoc(`---\n${front.join('\n')}\n---\n\n${guideLinks(body)}`, fonts, slug ? `/docs/guides/${slug}` : '/docs/guides', ld ? { ld } : {})
+    // Unlisted (front matter `unlisted: true`): a guide waiting on a real test, kept out of every list until it's listed.
+    out.set(slug, slug && meta.unlisted === 'true' ? { ...page, unlisted: true, html: page.html.replace('<meta charset="utf-8">', `<meta charset="utf-8">${NOINDEX_META}`) } : page)
   }
   return out
 }

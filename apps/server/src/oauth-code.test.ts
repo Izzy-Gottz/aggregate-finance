@@ -226,3 +226,45 @@ describe('a brand-new account in the OAuth window', () => {
     expect(await who.text()).toMatch(/Acme Inc/)
   })
 })
+
+// A client that discovers its scopes (Nango's generic MCP mode, the MCP SDK fallback) reads scopes_supported from the
+// protected-resource metadata and asks for exactly those, with no openid. It must still get a refresh token, or the
+// connection dies when the one-hour access token expires. Consent and the grant are unchanged.
+describe('a client that asks for the protected-resource scopes', () => {
+  it('gets a refresh token that refreshes', async () => {
+    const config = { ...loadConfig({ AUTH_SECRET: 'x'.repeat(40), DATABASE_URL: 'sqlite::memory:', BASE_URL: BASE, WEB_DIST: '/nonexistent', AGFN_REVIEWER_LINKS: '1' }), runWorker: false }
+    booted = await boot({ config, keys: loadKeyRing({ AGFN_MASTER_KEY: generateMasterKey() }), mailer: { send: async () => undefined }, ...(await loadInstalledModules({})) })
+    const app = createApp(booted.services)
+    const link = await mintReviewerLink({ db: booted.handle.db, buildDemo: serverDemoBuilder(booted.services) }, { label: 'Nango check', baseUrl: BASE })
+
+    const prm = (await (await app.request('/.well-known/oauth-protected-resource/mcp')).json()) as { resource: string; scopes_supported: string[] }
+    expect(prm.scopes_supported).toContain('offline_access')
+    const scope = prm.scopes_supported.join(' ')
+    const NANGO = 'https://api.nango.dev/oauth/callback'
+    const client = (await (await app.request('/api/auth/oauth2/register', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ client_name: 'Nango Dynamic MCP Client', client_uri: 'https://nango.dev', redirect_uris: [NANGO], token_endpoint_auth_method: 'none', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'], scope }) })).json()) as { client_id: string }
+    expect(client.client_id).toBeTruthy()
+    const verifier = randomBytes(32).toString('base64url')
+    const q = new URLSearchParams({ response_type: 'code', client_id: client.client_id, redirect_uri: NANGO, scope, state: 's', code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', resource: prm.resource })
+    const login = (await app.request(`/api/auth/oauth2/authorize?${q}`)).headers.get('location') ?? ''
+    expect(login).toContain('/#/sign-in?')
+    const signed = await app.request('/api/review-access/code', { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE }, body: JSON.stringify({ email: link.email, code: link.url.split('/').pop() }) })
+    expect(signed.status).toBe(200)
+    const cookie = signed.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ')
+    const post = (path: string, body: unknown) => app.request(path, { method: 'POST', headers: { 'content-type': 'application/json', origin: BASE, cookie }, body: JSON.stringify(body) })
+    const next = ((await (await post('/api/auth/oauth2/continue', { postLogin: true, oauth_query: login.slice(login.indexOf('?') + 1) })).json()) as { url?: string; redirectURI?: string })
+    const consentUrl = next.url ?? next.redirectURI ?? ''
+    expect(consentUrl).toContain('/#/connect-ai/consent')
+    expect((await post('/api/ai/consent', { clientId: client.client_id, clientName: 'Nango Dynamic MCP Client', shape: { entityIds: 'all', dataTypes: ['balances', 'transactions'], write: false, reviewMode: 'instant', expiresAt: null } })).status).toBe(200)
+    let done = ((await (await post('/api/auth/oauth2/continue', { postLogin: true, oauth_query: consentUrl.slice(consentUrl.indexOf('?') + 1) })).json()) as { url?: string }).url ?? ''
+    if (done.includes('/#/connect-ai/consent')) done = ((await (await post('/api/auth/oauth2/consent', { accept: true, oauth_query: done.slice(done.indexOf('?') + 1) })).json()) as { url?: string }).url ?? ''
+    const code = new URL(done).searchParams.get('code')!
+    const form = (b: Record<string, string>) => ({ method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(b) })
+    const tok = (await (await app.request('/api/auth/oauth2/token', form({ grant_type: 'authorization_code', code, redirect_uri: NANGO, client_id: client.client_id, code_verifier: verifier, resource: prm.resource }))).json()) as { access_token?: string; refresh_token?: string }
+    expect(tok.access_token).toBeTruthy()
+    expect(tok.refresh_token).toBeTruthy()
+    const again = (await (await app.request('/api/auth/oauth2/token', form({ grant_type: 'refresh_token', refresh_token: tok.refresh_token!, client_id: client.client_id, resource: prm.resource }))).json()) as { access_token?: string }
+    expect(again.access_token).toBeTruthy()
+    const mcp = await app.request('/mcp', { method: 'POST', headers: { authorization: `Bearer ${again.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+    expect(mcp.status).toBe(200)
+  })
+})

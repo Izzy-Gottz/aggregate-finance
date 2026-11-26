@@ -69,8 +69,10 @@ export function SignInPage({ onSignedIn, methods, note, email: prefill }: { onSi
   // A passkey only where the browser can make one (not on http://<LAN IP>); the email link always works.
   const has = (m: SignInMethod) => (m === 'passkey' && !passkeysAvailable() ? false : methods ? methods.includes(m) : m === 'passkey' || m === 'email')
   // An app-directory reviewer's address (reviewer.ts on the server; its mail is never delivered): sign in with the
-  // password they were given (the access code), the plain username/password login review forms expect.
-  const reviewerLogin = has('reviewer') && isReviewerAddress(email)
+  // password they were given (the access code), the plain username/password login review forms expect. Not tied to the
+  // sign-in-methods fetch: a reviewer address can't receive mail, so the Password field shows even if that fetch is
+  // slow or fails (the server still checks the code; with reviewer links off it just refuses).
+  const reviewerLogin = has('email') && isReviewerAddress(email)
   // From the homepage's Get started (?start=1): someone may be new, so the page doesn't assume an account.
   const starting = new URLSearchParams(location.search).get('start') === '1'
   const named = [has('passkey') ? 'your passkey' : null, has('google') ? 'Google' : null, has('apple') ? 'Apple' : null, has('email') ? 'email' : null].filter(Boolean) as string[]

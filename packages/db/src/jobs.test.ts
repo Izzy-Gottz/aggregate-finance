@@ -27,9 +27,10 @@ describe('JobQueue', () => {
   // A sync re-queues its own next page while it still runs: that must wait its turn, not be dropped (the demo import
   // chain stalled on it), and must not run alongside the first.
   it('a job asked for while its twin runs waits, then runs after it', async () => {
-    const t0 = new Date()
     await q.enqueue('sync', { page: 1 }, { uniqueKey: 'conn1' })
-    const first = (await q.claim('w1', ['sync'], 60_000, t0))!
+    // Claim at a time after the enqueue (its run_at). A clock read before it flaked when the enqueue crossed a millisecond.
+    const first = await q.claim('w1', ['sync'], 60_000, new Date())
+    if (!first) throw new Error('the first job was not claimed')
     expect(await q.enqueue('sync', { page: 2 }, { uniqueKey: 'conn1' })).not.toBeNull()
     expect(await q.enqueue('sync', { page: 3 }, { uniqueKey: 'conn1' })).toBeNull()
     expect(await q.claim('w2', ['sync'], 60_000, new Date())).toBeNull()

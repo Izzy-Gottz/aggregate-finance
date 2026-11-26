@@ -26,6 +26,7 @@ hold their own data; the code behaviour described here applies to them too, but 
 | AI write requests (provenance, undo) | `write_requests` | While the workspace exists. Undo window is 30 days | `packages/mcp/src/writes.ts` |
 | Agent keys, OAuth tokens | Hashed only | Until revoked or expired. Revoking a grant deletes its refresh tokens and consent | `packages/mcp/src/keys.ts`, `apps/server/src/modules.ts` |
 | Workspace exports | File store under `exports/` | Link expires after 1 hour. The file is deleted at the workspace's next export | `apps/server/src/routes/settings.ts` |
+| Amazon access log (the one exception to the 7-day log rule) | `amazon_audit`, append-only | 13 months, then pruned by the nightly retention job. Kept after a workspace is deleted, for the 12 months Amazon's Data Protection Policy §2.6.1 asks for. Holds only the workspace id, the time, the kind of access (connect, disconnect, token renewal, SP-API operation name) and its HTTP status: no amounts, names, Amazon ids or tokens. Reviewed at least every 2 weeks with `agfn amazon-audit` | `apps/server/src/amazon-audit.ts`, `docs/security/amazon-audit.md` |
 | Server logs (stdout) | The host's log view | 7 days | Kept 7 days by Fly.io's log search, then deleted; we don't ship them elsewhere. Any log extract we save for an investigation is deleted within 7 days. |
 
 Plaid transactions are requested with up to 24 months of history (`days_requested: 730` in
@@ -72,7 +73,8 @@ Plaid transactions are requested with up to 24 months of history (`days_requeste
 8. **Raw payload limit.** True today: raw payloads of a disconnected connection are deleted 30 days after disconnect,
    by the daily `retention.purge` worker job (`apps/server/src/retention.ts`; `connections.disconnected_at` is
    set on every disconnect). Connections disconnected before that column existed start their 30 days at the first run.
-9. **Logs.** Kept 7 days by Fly.io's log search, then deleted; we don't ship them elsewhere. Any log extract we save
+9. **Logs.** Kept 7 days by Fly.io's log search, then deleted; we don't ship them elsewhere. One exception: the Amazon
+   access log (`amazon_audit`, table above) is kept 13 months, as Amazon requires. Any log extract we save
    for an investigation is deleted within 7 days. Logs never contain secrets.
    Amounts are redacted in logged AI arguments (`redactArgs` in `packages/mcp/src/activity.ts`).
 10. **Export before leaving.** An owner or admin can export the workspace's data at any time, after a passkey

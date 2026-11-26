@@ -13,10 +13,9 @@ number is counted, see [Definitions](definitions.md).
 
 ## Crypto
 
-**Today:** Coinbase connects read-only on a self-hosted server, with a Coinbase Developer Platform API key that has
-only the View permission (a key that can trade or move money is refused). The hosted app doesn't offer Coinbase yet:
-it needs Coinbase sign-in, which Coinbase gives to approved partners. Other exchanges and wallet addresses don't
-connect. A crypto account that a bank connection reports shows up as a crypto account.
+**Today:** Coinbase, Gemini, Kraken and Binance.US connect read-only (Beta). Each takes only a key that can't trade or move money,
+checked when you connect and again before every sync, and a key that gains those rights is dropped. Other exchanges
+and wallet addresses don't connect. A crypto account that a bank connection reports shows up as a crypto account.
 
 **What happens instead:**
 - Each Coinbase crypto wallet shows how much you hold (to the last decimal Coinbase gives) and its dollar value at
@@ -28,7 +27,7 @@ connect. A crypto account that a bank connection reports shows up as a crypto ac
 - Crypto accounts are never counted in cash. Cash only counts bank accounts, cash on hand and processor balances,
   unless you choose to count an account yourself.
 
-**Coming:** Coinbase sign-in on the hosted app, once Coinbase approves Aggregate's OAuth client.
+**Coming:** Coinbase sign-in, once Coinbase approves Aggregate's OAuth client.
 
 ## Banks outside the US
 

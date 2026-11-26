@@ -34,6 +34,8 @@ Takes about 15 minutes. Use a scratch database, never production.
 2. **Make an empty target.**
    - Postgres: create a Neon branch with no data (or any empty database), then run
      `DATABASE_URL=<empty> agfn migrate`. It must be the same Aggregate version as the backup, or the restore refuses.
+     On a Neon or RDS database, add `AGFN_PG_RLS=1` to this and the next command (`agfn` refuses a hosted database
+     without it: under row-level security it would otherwise read and write nothing).
    - SQLite: an empty directory for the new `DATA_DIR`.
 3. **Restore**, with the master key you keep outside the server in `AGFN_MASTER_KEY`:
    - Postgres: `DATABASE_URL=<empty> agfn backup restore backups/agfn-postgres-….agfnbak`

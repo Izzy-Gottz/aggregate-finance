@@ -32,6 +32,13 @@ export async function personalAffected(db: Kysely<CoreTables>, workspaceId: stri
 }
 
 /**
+ * Tables a deleted workspace's rows stay in. amazon_audit: Amazon's Data Protection Policy §2.6.1 asks for access logs
+ * kept 12 months; its rows hold only operation names, statuses and times (no data, names or Amazon ids), and the
+ * retention job prunes them at 13 months (amazon-audit.ts).
+ */
+export const KEPT_AFTER_DELETE: ReadonlySet<string> = new Set(['amazon_audit'])
+
+/**
  * Delete a whole workspace (MASTER §9, Plaid questionnaire "can users delete their data?"): revoke every provider
  * connection, delete stored files, then delete every row that belongs to the workspace. Sign-in accounts stay, so
  * people in other workspaces keep working. Safe to run again if it stops halfway.
@@ -69,7 +76,7 @@ export async function deleteWorkspace(deps: { db: Kysely<CoreTables>; files: Fil
   // children (journal lines) to a table that was already cleared, and those must go before their parents can.
   const grantIds = (await anyDb.selectFrom('grants').select('id').where('workspace_id', '=', workspaceId).execute().catch(unlessDenied([]))) as Array<{ id: string }>
   if (grantIds.length) await ownerOf(anyDb).deleteFrom('oauth_pending_grants').where('grant_id', 'in', grantIds.map((g) => g.id)).execute().catch(unlessDenied(undefined))
-  const tables = (await db.introspection.getTables()).filter((t) => (t.schema ?? 'public') === 'public' && t.name !== 'workspaces' && t.columns.some((c) => c.name === 'workspace_id')).map((t) => t.name)
+  const tables = (await db.introspection.getTables()).filter((t) => (t.schema ?? 'public') === 'public' && t.name !== 'workspaces' && !KEPT_AFTER_DELETE.has(t.name) && t.columns.some((c) => c.name === 'workspace_id')).map((t) => t.name)
   let rows = 0
   let failed: string[] = []
   const why = new Map<string, string>()

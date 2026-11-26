@@ -20,7 +20,8 @@ These show up under Stripe's name. Aggregate doesn't read Substack, Beehiiv or K
 
 ## Crypto and investing apps: connect through Plaid
 
-Plaid's coverage list shows Kraken, Gemini, Robinhood, Interactive Brokers and Fundrise, each with Investments support.
+Plaid's coverage list shows Robinhood, Interactive Brokers and Fundrise, each with Investments support. Coinbase,
+Gemini and Kraken connect directly instead, with a read-only key: see [what Aggregate connects](../connectors.md).
 
 1. Open **Workspace → Connections → + Add a connection → Bank, card or brokerage**.
 2. Search for the app's name and sign in there.

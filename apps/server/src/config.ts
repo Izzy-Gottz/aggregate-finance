@@ -8,6 +8,8 @@ export const HOSTED_FINCH_MAX_PER_WORKSPACE = 1
 export const HOSTED_FINCH_MAX_CONNECTIONS = 15
 /** Hosted's FreshBooks cap when unset: FreshBooks' terms let it limit an app's access at 500 connections. */
 export const HOSTED_FRESHBOOKS_MAX_CONNECTIONS = 450
+/** Amazon lets a public SP-API app that isn't listed in its Appstore have 25 seller authorizations (Authorization Limits). */
+export const HOSTED_AMAZON_MAX_SELLERS = 25
 
 export interface ServerConfig {
   port: number
@@ -105,6 +107,11 @@ export interface ServerConfig {
   alertWebhookUrl?: string
   /** Operator alerts to a Telegram chat (ALERT_TELEGRAM_BOT_TOKEN and ALERT_TELEGRAM_CHAT_ID, both needed). */
   alertTelegram?: { botToken: string; chatId: string }
+  /**
+   * The founder's dashboard funnel, pushed hourly (metrics-push.ts): AGFN_METRICS_PUSH_URL (https) and
+   * AGFN_METRICS_PUSH_TOKEN, both needed. A token per app (live, staging, challenge); it can only write that app's record.
+   */
+  metricsPush?: { url: string; token: string }
   /** Proxy-set header holding the real client IP (CLIENT_IP_HEADER), e.g. fly-client-ip. */
   clientIpHeader?: string
   /** Sign-in emails per client IP per 15 minutes (AGFN_SIGNIN_IP_LIMIT, default 20). Raised only on staging for load tests. */
@@ -135,6 +142,12 @@ export interface ServerConfig {
    * terms let it limit an app's access at 500, so hosted stops short and warns from 400. Self-hosted: unset = no cap.
    */
   freshbooksMaxConnections?: number
+  /**
+   * Most distinct Amazon sellers (selling_partner_id) across every workspace (AGFN_AMAZON_MAX_SELLERS, hosted default 25):
+   * Amazon's limit for an app not yet listed in its Appstore. Every seller ever connected counts, disconnected too,
+   * because a disconnect here can't end the authorization on Amazon's side.
+   */
+  amazonMaxSellers?: number
   /** The hosted service (AGFN_HOSTED=1): every connector is configured, so setup guides for missing ones are hidden. */
   hosted?: boolean
   /** Demo fills at once (AGFN_DEMO_FILL_CONCURRENCY; hosted default 3, the rest wait in line). Unset: no limit. */
@@ -148,6 +161,12 @@ export interface ServerConfig {
    * own offer flag. An empty list means nobody. Self-hosted: unset, so no limit.
    */
   onlyWorkspaces?: Record<string, string[]>
+  /**
+   * Referral links shown on a provider's connect drawer for people without an account, by connector key
+   * (AGFN_MERCURY_REFERRAL_URL for Mercury). Unset = nothing shown. Only https URLs are taken. Room for more partners
+   * (and a later "Partners and referrals" page) without changing the shape.
+   */
+  referrals?: Record<string, string>
   /**
    * Connectors an operator paused for NEW connections (AGFN_HIDE_CONNECTORS=plaid,square): left out of the catalog and
    * refused at start, for everyone. Existing connections keep syncing, reconnecting and receiving webhooks.
@@ -230,6 +249,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ...(env.AGFN_OPENAI_APPS_CHALLENGE?.trim() ? { openaiAppsChallenge: env.AGFN_OPENAI_APPS_CHALLENGE.trim() } : {}),
     ...(glamaClaims(env.AGFN_GLAMA_CLAIM).length ? { glamaClaim: glamaClaims(env.AGFN_GLAMA_CLAIM) } : {}),
     ...(env.ALERT_WEBHOOK_URL ? { alertWebhookUrl: env.ALERT_WEBHOOK_URL } : {}),
+    ...(env.AGFN_METRICS_PUSH_URL?.trim().startsWith('https://') && env.AGFN_METRICS_PUSH_TOKEN?.trim() ? { metricsPush: { url: env.AGFN_METRICS_PUSH_URL.trim(), token: env.AGFN_METRICS_PUSH_TOKEN.trim() } } : {}),
     ...(env.ALERT_TELEGRAM_BOT_TOKEN?.trim() && env.ALERT_TELEGRAM_CHAT_ID?.trim() ? { alertTelegram: { botToken: env.ALERT_TELEGRAM_BOT_TOKEN.trim(), chatId: env.ALERT_TELEGRAM_CHAT_ID.trim() } } : {}),
     ...(env.CLIENT_IP_HEADER ? { clientIpHeader: env.CLIENT_IP_HEADER } : env.FLY_APP_NAME ? { clientIpHeader: 'fly-client-ip' } : {}),
     ...(/^[1-9]\d*$/.test(env.AGFN_SIGNIN_IP_LIMIT ?? '') ? { signInIpLimit: Number(env.AGFN_SIGNIN_IP_LIMIT) } : {}),
@@ -243,6 +263,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ...positiveOrHosted(env, 'finchMaxPerWorkspace', env.AGFN_FINCH_MAX_CONNECTIONS_PER_WORKSPACE, HOSTED_FINCH_MAX_PER_WORKSPACE),
     ...positiveOrHosted(env, 'finchMaxConnections', env.AGFN_FINCH_MAX_CONNECTIONS, HOSTED_FINCH_MAX_CONNECTIONS),
     ...positiveOrHosted(env, 'freshbooksMaxConnections', env.AGFN_FRESHBOOKS_MAX_CONNECTIONS, HOSTED_FRESHBOOKS_MAX_CONNECTIONS),
+    ...positiveOrHosted(env, 'amazonMaxSellers', env.AGFN_AMAZON_MAX_SELLERS, HOSTED_AMAZON_MAX_SELLERS),
     ...(env.AGFN_HOSTED === '1' ? { hosted: true } : {}),
     ...(env.AGFN_DEMO_POOL !== undefined && env.AGFN_DEMO_POOL !== '' ? (Number(env.AGFN_DEMO_POOL) > 0 ? { demoPool: Math.floor(Number(env.AGFN_DEMO_POOL)) } : {}) : env.AGFN_HOSTED === '1' ? { demoPool: 5 } : {}),
     ...(Number(env.AGFN_DEMO_FILL_CONCURRENCY) > 0 ? { demoFillConcurrency: Math.floor(Number(env.AGFN_DEMO_FILL_CONCURRENCY)) } : env.AGFN_HOSTED === '1' ? { demoFillConcurrency: 3 } : {}),
@@ -251,14 +272,32 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ...(env.AGFN_HOSTED === '1' ? { beta: [...HOSTED_BETA] } : {}),
     // Etsy, if ever offered again, goes only to the small group of sellers we've agreed with Etsy (#28407714).
     ...(env.AGFN_HOSTED === '1' ? { onlyWorkspaces: { etsy: workspaceList(env.AGFN_ETSY_WORKSPACES) } } : {}),
+    ...(Object.keys(referralLinks(env)).length ? { referrals: referralLinks(env) } : {}),
   }
+}
+
+/** Partner referral links by connector key, from env. A value that isn't a plain https URL is ignored (shown nowhere). */
+const REFERRAL_ENV: Record<string, string> = { mercury: 'AGFN_MERCURY_REFERRAL_URL' }
+export function referralLinks(env: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, name] of Object.entries(REFERRAL_ENV)) {
+    const raw = env[name]?.trim()
+    if (!raw) continue
+    try {
+      const u = new URL(raw)
+      if (u.protocol === 'https:' && !u.username && !u.password) out[key] = u.toString()
+    } catch {
+      /* not a URL: show nothing */
+    }
+  }
+  return out
 }
 
 /**
  * Connectors built and tested against each provider's documentation that nobody has yet connected with a real or
  * sandbox account. Hosted marks them "beta" in the catalog; take a key out once it's verified end to end (§15 matrix) or approved.
  */
-export const HOSTED_BETA = ['mercury', 'brex', 'ramp', 'wise', 'paddle', 'polar', 'appstore', 'googleplay', 'gumroad', 'patreon'] as const
+export const HOSTED_BETA = ['mercury', 'brex', 'ramp', 'wise', 'paddle', 'polar', 'appstore', 'googleplay', 'gumroad', 'patreon', 'freshbooks', 'amazon', 'chargebee', 'woocommerce', 'zohobooks', 'coinbase', 'gemini', 'kraken', 'binanceus'] as const
 
 /**
  * Hosted connectors that would connect to something other than what people expect, so they aren't offered yet:
@@ -298,11 +337,20 @@ export function hostedUnlisted(env: NodeJS.ProcessEnv): string[] {
   // FreshBooks: built and fixture-tested from its docs only, and it posts to the books. Staging tries it first (test
   // connectors above); live waits for AGFN_OFFER_FRESHBOOKS=1 after a real connect there.
   if (env.FRESHBOOKS_CLIENT_ID && env.AGFN_OFFER_FRESHBOOKS !== '1') out.push('freshbooks')
+  // Zoho Books: built and fixture-tested from its docs only, and it posts to the books. Staging tries it first (test
+  // connectors above); live waits for AGFN_OFFER_ZOHOBOOKS=1 after a real organization connects there.
+  if (env.ZOHO_CLIENT_ID && env.AGFN_OFFER_ZOHOBOOKS !== '1') out.push('zohobooks')
   // Wefunder: until Wefunder approves the app, only Aggregate's own team could authorize it (others see "not reviewed").
   if (env.WEFUNDER_CLIENT_ID && env.WEFUNDER_APPROVED !== '1') out.push('wefunder')
-  // Coinbase: sign-in only on hosted (no keys). Once the OAuth client exists, staging tries it first (test connectors
-  // above); live waits for AGFN_OFFER_COINBASE=1 after a real connect there.
-  if (env.COINBASE_CLIENT_ID && env.AGFN_OFFER_COINBASE !== '1') out.push('coinbase')
+  // Coinbase: sign-in when the OAuth client exists, else a View-only key (checked at connect and every sync). Staging
+  // tries it first (test connectors above); live waits for AGFN_OFFER_COINBASE=1.
+  if (env.AGFN_OFFER_COINBASE !== '1') out.push('coinbase')
+  // Gemini: a read-only (Auditor) key, built to Gemini's docs and not yet run against a real account. Live waits for
+  // AGFN_OFFER_GEMINI=1 after a real connect (package README).
+  if (env.AGFN_OFFER_GEMINI !== '1') out.push('gemini')
+  // Binance.US: the read-only check (account flags + order test) fails closed, so it ships as Beta (Yisrael, 11-13: no
+  // shadow mode). Live offers it once AGFN_OFFER_BINANCEUS=1.
+  if (env.AGFN_OFFER_BINANCEUS !== '1') out.push('binanceus')
   // Harvest: built from its docs, never run on a real account. Sign-in only on hosted. Staging tries Aggregate's app first
   // (test connectors above); live waits for AGFN_OFFER_HARVEST=1 after a real connect there.
   if (env.HARVEST_CLIENT_ID && env.AGFN_OFFER_HARVEST !== '1') out.push('harvest')
@@ -333,6 +381,9 @@ export function hostedUnlisted(env: NodeJS.ProcessEnv): string[] {
   // Mollie: built from its docs, never run on a real account. Its User Agreement carries an uncapped indemnity, so no app is
   // registered until the LLC, insurance quotes and 34's confirmation (package README). Live waits for AGFN_OFFER_MOLLIE=1.
   if (env.MOLLIE_CLIENT_ID && env.AGFN_OFFER_MOLLIE !== '1') out.push('mollie')
+  // Kraken: a read-only key, proven read-only at connect and on every sync (package README). Built from Kraken's docs,
+  // never run on a real account. Live waits for AGFN_OFFER_KRAKEN=1.
+  if (env.AGFN_OFFER_KRAKEN !== '1') out.push('kraken')
   // Wix: built from its docs, never run on a real site. It needs App Market review or Wix's written approval, and its uncapped
   // indemnities wait for the company's insurance (package README). Live waits for AGFN_OFFER_WIX=1.
   if (env.WIX_CLIENT_ID && env.AGFN_OFFER_WIX !== '1') out.push('wix')

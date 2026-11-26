@@ -98,6 +98,26 @@ describe('the docs host', () => {
     })
   })
 
+  it('serves an unlisted doc on the host for a direct link, noindex, and keeps it off the host sitemap and llms.txt', async () => {
+    await withApp({ AGFN_DOCS_HOST: HOST }, async (app) => {
+      const r = await on(app, '/etsy-data-use')
+      expect(r.status).toBe(200)
+      expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+      expect(await r.text()).toContain('<meta name="robots" content="noindex, nofollow">')
+      for (const p of ['/sitemap.xml', '/llms.txt', '/llms-full.txt']) expect(await (await on(app, p)).text(), p).not.toContain('etsy-data-use')
+    })
+  })
+
+  it('serves an unlisted guide on the host for a direct link, noindex, and keeps it off the host sitemap and llms.txt', async () => {
+    await withApp({ AGFN_DOCS_HOST: HOST }, async (app) => {
+      const r = await on(app, '/guides/connect-copilot-studio')
+      expect(r.status).toBe(200)
+      expect(r.headers.get('x-robots-tag')).toBe('noindex, nofollow')
+      expect(await r.text()).toContain('<meta name="robots" content="noindex, nofollow">')
+      for (const p of ['/sitemap.xml', '/llms.txt', '/llms-full.txt', '/guides']) expect(await (await on(app, p)).text(), p).not.toContain('copilot-studio')
+    })
+  })
+
   it('unset, nothing changes', async () => {
     await withApp({}, async (app) => {
       expect((await app.request(`${BASE}/docs/connectors`)).status).toBe(200)

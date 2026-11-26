@@ -60,6 +60,7 @@ COPY docs/connect-your-ai.md ./docs/connect-your-ai.md
 COPY docs/recipes.md ./docs/recipes.md
 COPY docs/connectors.md ./docs/connectors.md
 COPY docs/connectors/etsy.md ./docs/connectors/etsy.md
+COPY docs/connectors/etsy-data-use.md ./docs/connectors/etsy-data-use.md
 COPY docs/institutions.json ./docs/institutions.json
 COPY docs/guides ./docs/guides
 # Amazon RDS's public root certificates (certs/README.md), for NODE_EXTRA_CA_CERTS on AWS: sslmode=require verifies the
